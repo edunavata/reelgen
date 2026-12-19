@@ -1,0 +1,65 @@
+[project]
+name = "reelgen"
+version = "0.1.0"
+description = "De una idea a un reel vertical con un solo comando"
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "httpx>=0.27",
+    "jinja2>=3.1",
+    "openai-whisper",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.3",
+    "rich>=13",
+    "tomli-w>=1.0",
+    "torch>=2.7",
+    "typer>=0.12",
+]
+
+[project.scripts]
+reel = "reelgen.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reelgen"]
+
+[dependency-groups]
+dev = ["mypy>=1.10", "pre-commit>=3.7", "pytest>=8", "ruff>=0.5"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+# torch cu128 o superior: las builds anteriores no funcionan en Blackwell (sm_120).
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = ["legacy"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]  # el formateador ya parte lo que puede; las cadenas largas se quedan
+
+[tool.mypy]
+strict = true
+files = ["src"]
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["whisper", "whisper.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not integration'"
+markers = ["integration: usa proveedores reales (claves, red o GPU); no se ejecuta por defecto"]
