@@ -29,6 +29,7 @@ from ..modelos import (
 )
 from ..providers.base import LLMProvider
 from .base import Contexto, Paso, semilla_de
+from .montaje import catalogo_musica
 
 
 def leer_palabras(carpeta: Path) -> list[Palabra]:
@@ -39,9 +40,21 @@ def leer_palabras(carpeta: Path) -> list[Palabra]:
 # --- validacion -----------------------------------------------------------------------------
 
 
-def errores_de_edicion(ed: Edicion, g: Guion, pals: list[Palabra], c: EdicionCfg) -> list[str]:
+Catalogo = dict[str, dict[str, Any]]
+
+
+def errores_de_edicion(
+    ed: Edicion, g: Guion, pals: list[Palabra], c: EdicionCfg, catalogo: Catalogo | None = None
+) -> list[str]:
     """Reglas y presupuestos del editor. Los mensajes se devuelven tal cual al LLM."""
     e: list[str] = []
+    if catalogo:
+        if ed.musica is None:
+            e.append("falta `musica`: elige una cancion del catalogo segun el tono del guion")
+        elif ed.musica.archivo not in catalogo:
+            e.append(
+                f"la musica {ed.musica.archivo!r} no esta en el catalogo: elige una de {sorted(catalogo)}"
+            )
     n = len(g.escenas)
     if sorted(x.escena for x in ed.escenas) != list(range(1, n + 1)):
         e.append(
@@ -201,8 +214,11 @@ def render_prompt(c: EdicionCfg) -> str:
     return env.from_string(_plantilla(c)).render(**c.model_dump())
 
 
-def entrada_llm(g: Guion, pals: list[Palabra], c: EdicionCfg) -> str:
+def entrada_llm(
+    g: Guion, pals: list[Palabra], c: EdicionCfg, catalogo: Catalogo | None = None
+) -> str:
     inicios = indices_de_escena([x.texto for x in g.escenas], len(pals))
+    musica = {"musica": [{"archivo": k, **v} for k, v in catalogo.items()]} if catalogo else {}
     return json.dumps(
         {
             "titular": g.titular,
@@ -225,6 +241,7 @@ def entrada_llm(g: Guion, pals: list[Palabra], c: EdicionCfg) -> str:
                 "separacion_min_s": c.separacion_min_s,
                 "inicio_libre_s": c.inicio_libre_s,
             },
+            **musica,
             "tarea": "edicion",
         },
         ensure_ascii=False,
@@ -249,6 +266,7 @@ def pedir_edicion(
     pals: list[Palabra],
     c: EdicionCfg,
     log: logging.Logger,
+    catalogo: Catalogo | None = None,
 ) -> tuple[Edicion | None, Coste, list[str]]:
     """Pide la edicion y reintenta (hasta `reintentos`) con los errores concretos.
 
@@ -260,7 +278,7 @@ def pedir_edicion(
         total += res.coste.usd
         try:
             ed = parsear(res.texto)
-            errores = errores_de_edicion(ed, g, pals, c)
+            errores = errores_de_edicion(ed, g, pals, c, catalogo)
         except ValidationError as err:
             ed, errores = None, [str(err)]
         if not errores:
@@ -301,11 +319,14 @@ class PasoEdicion(Paso):
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         c = ctx.cfg.edicion
-        return {
+        h = {
             "edicion": c.model_dump(),
             "prompt": sha(_plantilla(c)) if c.modo == "llm" else "",
             "semilla": semilla_de(ctx) if c.modo == "sobrio" else 0,  # solo la usan las reglas
         }
+        if c.modo == "llm" and (cat := catalogo_musica()):  # sin catalogo, la huella de siempre
+            h["catalogo_musica"] = cat
+        return h
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         c = ctx.cfg.edicion
@@ -332,9 +353,11 @@ class PasoEdicion(Paso):
                 }
             )
             llm: LLMProvider = ctx.proveedor("llm", c.proveedor, cfg=cfg)
+            catalogo = catalogo_musica()
             ed, coste, errores = pedir_edicion(
-                llm, render_prompt(c), entrada_llm(g, pals, c), g, pals, c, ctx.log
-            )
+                llm, render_prompt(c), entrada_llm(g, pals, c, catalogo), g, pals, c, ctx.log,
+                catalogo,
+            )  # fmt: skip
             if ed is None:
                 ctx.log.warning(
                     "el editor no cumple los presupuestos tras %d intentos (%s): uso las reglas sobrias",
@@ -349,5 +372,7 @@ class PasoEdicion(Paso):
             for t in ("golpe_zoom", "pop", "whoosh", "transicion")
         }
         ctx.log.info("edicion (%s): %s", via, cuenta)
+        if ed.musica:
+            ctx.log.info("edicion: musica %s (%s)", ed.musica.archivo, ed.musica.motivo)
         escribir_atomico(ctx.ruta("edicion.json"), ed.model_dump_json(indent=2))
         return coste

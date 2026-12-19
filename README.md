@@ -18,6 +18,7 @@ La voz: la API gratuita de ElevenLabs no admite voces de la libreria (error 402)
 ```bash
 reel "los pulpos tienen tres corazones"       # todo automatico
 reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, edicion, imagenes, montaje)
+reel "idea" --revisar                         # para tras el guion, abre $EDITOR con guion.json y sigue al cerrarlo
 reel "idea" --llm openrouter --formato top5   # otro backend de guion / otro preset
 reel config                                   # config final y de que capa viene cada valor
 ```
@@ -68,7 +69,15 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Subtitulos** (`[subtitulos]`): palabra que suena en `color_activo`; las de enfasis en `color_enfasis` (naranja) y `escala_enfasis` (125 %) cuando suenan.
 
-**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): una pista al azar con la semilla del video, o la tuya con `reel usar musica`; ducking real con `sidechaincompress` bajo la voz, fundido de entrada y salida. `assets/sfx/`: `whoosh_*`, `pop_*` y `transicion_*` suenan solo en los eventos de la edicion (una `transicion` sin ficheros `transicion_*` suena como whoosh), a volumenes bajos por defecto (`vol_*`). Toda la mezcla (voz, musica y efectos) pasa por un limitador final a `techo_db = -1.0` dBTP (con 0,3 dB de margen para el aac). Carpetas vacias: funciona igual, sin musica o sin efectos. Todo se activa/desactiva por config (`musica`, `ducking`, `sfx`, `punch`...) y entra en las huellas del montaje (cambiar un fichero de `assets/` rehace solo el montaje).
+**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): la tuya con `reel usar musica` manda sobre todo; si no, con `assets/musica/catalogo.toml` (opcional) el paso edicion elige la cancion segun el tono del guion y guarda su motivo en `edicion.json` (`reel estado` lo muestra); sin catalogo, o si la elegida ya no esta en el, una al azar con la semilla del video. Formato del catalogo, una tabla por cancion (las que no existan en la carpeta se ignoran; cambiarlo rehace la edicion):
+
+```toml
+["zephiramusic-abstract-lofi-602638.mp3"]
+animo = "tranquilo, curioso"
+energia = "baja"
+```
+
+Musica con ducking real con `sidechaincompress` bajo la voz, fundido de entrada y salida. `assets/sfx/`: `whoosh_*`, `pop_*` y `transicion_*` suenan solo en los eventos de la edicion (una `transicion` sin ficheros `transicion_*` suena como whoosh), a volumenes bajos por defecto (`vol_*`). Toda la mezcla (voz, musica y efectos) pasa por un limitador final a `techo_db = -1.0` dBTP (con 0,3 dB de margen para el aac). Carpetas vacias: funciona igual, sin musica o sin efectos. Todo se activa/desactiva por config (`musica`, `ducking`, `sfx`, `punch`...) y entra en las huellas del montaje (cambiar un fichero de `assets/` rehace solo el montaje).
 
 ## Configuracion
 

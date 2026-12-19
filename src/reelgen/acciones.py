@@ -1,6 +1,8 @@
 """Acciones de la CLI sobre un video: abrir, planificar, confirmar gasto, reensamblar y terminar."""
 
 import logging
+import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -94,6 +96,7 @@ def abrir_archivo(ruta: Path, *, estricto: bool) -> None:
         return
     subprocess.Popen(
         [exe, str(ruta)],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -116,6 +119,30 @@ def terminar(ctx: Contexto, resultado: str, hasta: str | None = None) -> None:
     consola.print(f"{duracion(reel):.1f} s · {n} escenas · coste {formatear(ctx.costes.total)}")
     if resultado == "hecho" and ctx.cfg.cli.abrir_al_terminar and es_tty():
         abrir_archivo(reel, estricto=False)
+
+
+def revisar_guion(ctx: Contexto) -> None:
+    """Abre $EDITOR con guion.json. Si cambia, lo valida y lo fija (no se regenera); si no, nada."""
+    ruta = ctx.ruta("guion.json")
+    editor = shlex.split(os.environ.get("EDITOR") or "vi")
+    if not editor or shutil.which(editor[0]) is None:
+        raise ConfigError(f"No encuentro el editor {editor[0] if editor else ''!r}: define $EDITOR")
+    antes = ruta.read_bytes()
+    subprocess.run([*editor, str(ruta)], check=False)  # hereda stdin: el editor usa la terminal
+    if ruta.read_bytes() == antes:
+        consola.print("Guion sin cambios: sigo.")
+        return
+    try:
+        Guion.model_validate_json(ruta.read_text(encoding="utf-8"))
+    except ValueError as e:
+        raise ConfigError(
+            f"guion.json no es valido tras editarlo: {e}\n"
+            f"Corrigelo y sigue con: reel fijar {ctx.carpeta.name} guion"
+        ) from e
+    if ctx.meta.origen.get("guion", "generado") == "generado":
+        ctx.meta.origen["guion"] = "fijado"  # tus cambios no se pierden al reanudar
+    ctx.guardar_meta()
+    consola.print("Guion editado y fijado: sigo con el resto.")
 
 
 def copiar_al_portapapeles(texto: str) -> bool:

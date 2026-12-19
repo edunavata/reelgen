@@ -76,7 +76,7 @@ def convertir_audio(archivo: Path, destino: Path) -> None:
     """Cualquier audio que lea ffmpeg -> mp3, de forma atomica."""
     archivo = _exigir_archivo(archivo)
     tmp = destino.with_name(f".{destino.stem}.tmp.mp3")
-    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(archivo)]
+    cmd = ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", str(archivo)]
     correr(
         [*cmd, "-vn", "-map_metadata", "-1", "-c:a", "libmp3lame", "-b:a", "192k", str(tmp)],
         destino.parent,
@@ -92,7 +92,18 @@ def convertir_imagen(archivo: Path, destino: Path, aspecto: str = "9:16") -> Non
     w, h = (int(x) for x in aspecto.split(":"))
     tmp = destino.with_name(f".{destino.stem}.tmp.png")
     vf = f"crop='min(iw,ih*{w}/{h})':'min(ih,iw*{h}/{w})'"
-    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(archivo), "-vf", vf]
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-y",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        str(archivo),
+        "-vf",
+        vf,
+    ]
     correr([*cmd, "-frames:v", "1", "-update", "1", str(tmp)], destino.parent)
     tmp.replace(destino)
 

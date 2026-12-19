@@ -107,6 +107,11 @@ class FakeLLM:
         if len(escenas) > 3 and rg != 3:
             poner("whoosh", escenas[2]["palabra_inicio"], "primer giro del guion")
         poner("golpe_zoom", len(pals) - 8, "revelacion final del reel")
+        musica = (
+            {"musica": {"archivo": datos["musica"][0]["archivo"], "motivo": "primera del catalogo"}}
+            if datos.get("musica")
+            else {}
+        )
         return json.dumps(
             {
                 "escenas": [
@@ -114,6 +119,7 @@ class FakeLLM:
                     for i, e in enumerate(escenas)
                 ],
                 "eventos": sorted(eventos, key=lambda v: v["palabra"]),
+                **musica,
             },
             ensure_ascii=False,
         )

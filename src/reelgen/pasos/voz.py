@@ -78,7 +78,7 @@ class PasoVoz(Paso):
             )
             acelerada = ctx.ruta(".voz_acelerada.mp3")
             correr(
-                ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", crudo.name,
+                ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", crudo.name,
                  "-filter:a", f"atempo={factor:.4f}", acelerada.name],
                 ctx.carpeta,
             )  # fmt: skip

@@ -18,11 +18,11 @@ class FakeTTS:
     def sintetizar(self, texto: str, destino: Path) -> Sintesis:
         dur = max(1.0, len(texto.split()) / PALABRAS_POR_SEGUNDO)
         cmd = [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur:.2f}",
             "-c:a", "libmp3lame", "-b:a", "128k", str(destino),
         ]  # fmt: skip
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if r.returncode:
             raise ProviderError(f"ffmpeg no pudo generar la voz falsa: {r.stderr.strip()[-300:]}")
         return Sintesis()

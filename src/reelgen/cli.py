@@ -107,6 +107,9 @@ def generar(
         str | None,
         typer.Option(help="Parar tras este paso: guion, voz, subtitulos, imagenes, montaje"),
     ] = None,
+    revisar: Annotated[
+        bool, typer.Option("--revisar", help="Para tras el guion, abre $EDITOR y sigue al cerrar")
+    ] = False,
     si: Si = False,
     verboso: Annotated[bool, typer.Option("--verboso", "-v")] = False,
     debug: Debug = False,
@@ -115,11 +118,17 @@ def generar(
     cli = _overrides(formato, llm, dry_run)
     if hasta:
         pipeline.hasta_paso(pipeline.PASOS, hasta)  # valida el nombre antes de crear carpeta
+    if revisar and not acciones.es_tty():
+        raise ConfigError("--revisar necesita una terminal para abrir el editor")
     carpeta = pipeline.nueva_carpeta(idea, cli)
     res = cargar(cli=cli, carpeta_video=carpeta)
     ctx = pipeline.contexto(
         carpeta, res.cfg, cargar_secretos(), interactivo=acciones.es_tty(), verboso=verboso
     )
+    if revisar:
+        if acciones.reensamblar(ctx, si=si, hasta="guion") == "cancelado":
+            return
+        acciones.revisar_guion(ctx)
     acciones.terminar(ctx, acciones.reensamblar(ctx, si=si, hasta=hasta), hasta)
 
 
@@ -148,7 +157,12 @@ def estado(video: Video = None, debug: Debug = False) -> None:
     if ctx.ruta("musica.mp3").exists():
         t.add_row("musica", "manual", "[green]al dia[/green]")
     elif res.musica:
-        t.add_row("musica", "generado", f"[green]al dia[/green] (aleatoria: {res.musica.name})")
+        como = (
+            f"elegida: {res.musica.name}, {res.motivo}"
+            if res.motivo
+            else f"aleatoria: {res.musica.name}"
+        )
+        t.add_row("musica", "generado", f"[green]al dia[/green] ({como})")
     else:
         t.add_row("musica", "[dim]—[/dim]", "[dim]sin musica[/dim]")
     for p in (x for x in plan.piezas if x.origen == "derivado"):

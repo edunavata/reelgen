@@ -502,3 +502,69 @@ def test_usar_con_ruta_relativa(
     assert r.exit_code == 1 and f"Error:Noexisteelfichero:{carpeta / 'no_esta.mp3'}" in "".join(
         r.output.split()
     )
+
+
+# --- --revisar: para tras el guion, abre $EDITOR y sigue -----------------------------------------
+
+
+@pytest.fixture
+def vacio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    home = tmp_path / "vacio"
+    for d in ("formatos", "prompts"):
+        shutil.copytree(RAIZ / d, home / d)
+    monkeypatch.setenv("REELGEN_HOME", str(home))
+    monkeypatch.setattr(acciones, "es_tty", lambda: True)
+    monkeypatch.setattr(acciones, "abrir_archivo", lambda *a, **k: None)
+    return home
+
+
+def editor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, guion: str) -> Path:
+    """$EDITOR falso: deja constancia de que se abrio y ejecuta `guion` sobre el fichero ($1)."""
+    script = tmp_path / "editor.sh"
+    script.write_text(f'#!/bin/sh\necho "$1" >> "{tmp_path}/abiertos"\n{guion}\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("EDITOR", str(script))
+    return tmp_path / "abiertos"
+
+
+def test_revisar_edita_el_guion_lo_fija_y_sigue(
+    vacio: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    abiertos = editor(
+        tmp_path, monkeypatch, """sed -i 's/"titulo": "[^"]*"/"titulo": "Titulo editado"/' "$1\""""
+    )
+    r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
+    assert r.exit_code == 0, r.output
+    v = video(vacio)
+    assert abiertos.read_text().strip() == str(v / "guion.json")
+    assert json.loads((v / "guion.json").read_text())["titulo"] == "Titulo editado"
+    assert meta(vacio).origen == {"guion": "fijado"} and (v / "reel.mp4").exists()
+    assert "fijado" in r.output
+
+
+def test_revisar_sin_cambios_sigue_igual(
+    vacio: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    abiertos = editor(tmp_path, monkeypatch, "true")
+    r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
+    assert r.exit_code == 0, r.output
+    assert abiertos.exists() and "sin cambios" in r.output
+    assert meta(vacio).origen == {} and (video(vacio) / "reel.mp4").exists()
+
+
+def test_revisar_con_guion_roto_para_sin_montar(
+    vacio: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor(tmp_path, monkeypatch, 'echo "{roto" > "$1"')
+    r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
+    assert r.exit_code != 0 and "no es valido tras editarlo" in r.output, r.output
+    assert not (video(vacio) / "voz.mp3").exists()
+
+
+def test_revisar_sin_terminal_falla_antes_de_crear_nada(
+    vacio: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(acciones, "es_tty", lambda: False)
+    r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
+    assert r.exit_code != 0 and "necesita una terminal" in r.output
+    assert not (vacio / "videos").exists()

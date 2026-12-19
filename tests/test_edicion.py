@@ -30,6 +30,12 @@ C = EdicionCfg()
 runner = CliRunner()
 
 
+@pytest.fixture(autouse=True)
+def _sin_catalogo_de_musica(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un catalogo.toml real en assets/ no debe cambiar estos tests (tests/test_musica.py lo cubre)."""
+    monkeypatch.setattr("reelgen.pasos.edicion.catalogo_musica", lambda: {})
+
+
 def guion() -> Guion:
     return Guion.model_validate(json.loads(FakeLLM().completar("", "i").texto))
 

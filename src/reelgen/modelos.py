@@ -101,11 +101,18 @@ class Evento(BaseModel):
     motivo: str = Field(min_length=5)  # obligatorio: cada efecto tiene intencion
 
 
+class EleccionMusica(BaseModel):
+    archivo: str = Field(min_length=1)  # nombre en assets/musica/ (una cancion del catalogo)
+    motivo: str = Field(min_length=5)
+
+
 class Edicion(BaseModel):
-    """Contenido de `edicion.json`: movimiento por escena y efectos anclados a palabras."""
+    """Contenido de `edicion.json`: movimiento por escena, efectos anclados a palabras y, si hay
+    catalogo de musica, la cancion elegida para el tono del guion."""
 
     escenas: list[EscenaEdicion]
     eventos: list[Evento] = []
+    musica: EleccionMusica | None = None
 
 
 def errores_de_guion(g: Guion, r: "GuionCfg", wps: float | None = None) -> list[str]:

@@ -113,7 +113,6 @@ class MontajeCfg(_Seccion):
     alto: int = 1920
     fps: int = 30
     zoom: float = 0.06  # amplitud base del movimiento de camara
-    escena_larga_s: float = 3.5
     codec: Literal["libx264", "h264_nvenc"] = "libx264"
     preset: str = "veryfast"
     preset_nvenc: str = "p4"

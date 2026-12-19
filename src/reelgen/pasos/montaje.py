@@ -8,6 +8,7 @@ pura y determinista; `construir_comando` solo la traduce a ffmpeg.
 import json
 import math
 import random
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,9 @@ from typing import Any
 from ..artefactos import ficheros, hash_artefacto, sha
 from ..config import MontajeCfg, raiz
 from ..costes import Coste
-from ..errores import ProviderError
+from ..errores import ConfigError, ProviderError
 from ..ffmpeg import correr, duracion
-from ..modelos import Edicion, Escena, Evento, Palabra, indices_de_escena
+from ..modelos import Edicion, EleccionMusica, Escena, Evento, Palabra, indices_de_escena
 from .base import Contexto, Paso, semilla_de
 
 EXT_AUDIO = (".mp3", ".wav", ".ogg", ".flac", ".m4a")
@@ -70,6 +71,7 @@ class Recursos:
     """Musica y efectos disponibles (assets/ o la musica del video)."""
 
     musica: Path | None = None
+    motivo: str = ""  # por que se eligio la musica ("" = la tuya o al azar)
     sfx: dict[str, list[Path]] = field(default_factory=dict)
 
 
@@ -83,7 +85,28 @@ def listar_audio(carpeta: Path, prefijo: str = "") -> list[Path]:
     )
 
 
+def catalogo_musica(home: Path | None = None) -> dict[str, dict[str, Any]]:
+    """`assets/musica/catalogo.toml` (opcional): animo y energia por cancion, solo de las que existen.
+
+    Cada tabla es una cancion: `["archivo.mp3"]` con `animo = "..."` y `energia = "..."`.
+    """
+    carpeta = (home or raiz()) / "assets" / "musica"
+    ruta = carpeta / "catalogo.toml"
+    if not ruta.exists():
+        return {}
+    try:
+        datos = tomllib.loads(ruta.read_text(encoding="utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise ConfigError(f"{ruta} no es TOML valido: {e}") from e
+    existen = {p.name for p in listar_audio(carpeta)}
+    malas = [k for k, v in datos.items() if not isinstance(v, dict)]
+    if malas:
+        raise ConfigError(f'{ruta}: cada cancion es una tabla ["archivo.mp3"]; revisa {malas}')
+    return {k: v for k, v in sorted(datos.items()) if k in existen}
+
+
 def recursos(ctx: Contexto, home: Path | None = None) -> Recursos:
+    """Musica: la tuya (`reel usar musica`) > la elegida por la edicion del catalogo > al azar."""
     home = home or raiz()
     c, r = ctx.cfg.montaje, Recursos()
     propia = ctx.ruta("musica.mp3")
@@ -91,13 +114,26 @@ def recursos(ctx: Contexto, home: Path | None = None) -> Recursos:
         r.musica = propia
     elif c.musica:
         disponibles = listar_audio(home / "assets" / "musica")
-        if disponibles:
+        e = _musica_de_la_edicion(ctx)
+        nombre = e.archivo if e and e.archivo in catalogo_musica(home) else None
+        if elegida := next((p for p in disponibles if p.name == nombre), None):
+            r.musica, r.motivo = elegida, e.motivo if e else ""
+        elif disponibles:
             r.musica = random.Random(semilla_de(ctx) ^ 0x6D75).choice(disponibles)
     if c.sfx:
         for cat in CATEGORIAS_SFX:
             if archivos := listar_audio(home / "assets" / "sfx", cat + "_"):
                 r.sfx[cat] = archivos
     return r
+
+
+def _musica_de_la_edicion(ctx: Contexto) -> EleccionMusica | None:
+    try:
+        return Edicion.model_validate_json(
+            ctx.ruta("edicion.json").read_text(encoding="utf-8")
+        ).musica
+    except (OSError, ValueError):  # aun no hay edicion (estado antes de editar)
+        return None
 
 
 def dividir_en_planos(
@@ -236,7 +272,7 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
     """Comando ffmpeg (se ejecuta con cwd = carpeta del video)."""
     w, h, fps = cfg.ancho, cfg.alto, cfg.fps
     ps = receta.planos
-    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "warning"]
+    cmd = ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "warning"]
     for p in ps:
         cmd += ["-i", p.imagen]  # una entrada por plano, aunque repita imagen
     n = len(ps)
