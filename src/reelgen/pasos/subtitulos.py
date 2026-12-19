@@ -1,11 +1,14 @@
 """Paso 3: voz.mp3 -> palabras.json + subs.ass."""
 
+import difflib
 import json
+import unicodedata
 from typing import Any
 
 from ..artefactos import escribir_atomico, hash_artefacto
 from ..config import MontajeCfg, SubtitulosCfg
 from ..costes import Coste
+from ..errores import ProviderError
 from ..modelos import Palabra
 from ..providers.base import Transcriber
 from .base import Contexto, Paso
@@ -57,9 +60,64 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return cab + "\n".join(lineas) + "\n"
 
 
+def _norm(w: str) -> str:
+    sin_acentos = unicodedata.normalize("NFKD", w.lower()).encode("ascii", "ignore").decode()
+    return "".join(c for c in sin_acentos if c.isalnum())
+
+
+def _repartir(palabras: list[str], t0: float, t1: float) -> list[Palabra]:
+    """Reparte un tramo de tiempo entre palabras, proporcional a su longitud."""
+    if t1 <= t0:
+        t1 = t0 + 0.1 * len(palabras)
+    pesos = [len(_norm(w)) + 1 for w in palabras]
+    out, t = [], t0
+    for w, peso in zip(palabras, pesos, strict=True):
+        fin = t + (t1 - t0) * peso / sum(pesos)
+        out.append(Palabra(w=w, ini=round(t, 3), fin=round(fin, 3)))
+        t = fin
+    return out
+
+
+def corregir_con_guion(whisper: list[Palabra], texto: str) -> list[Palabra]:
+    """Texto del guion con los tiempos de Whisper.
+
+    Alinea ambas secuencias (difflib) sobre palabras normalizadas: donde coinciden se
+    hereda el tiempo; donde Whisper escribio otra cosa se reparte su tramo entre las
+    palabras del guion; lo que Whisper invento se descarta. El resultado tiene exactamente
+    las palabras del guion, asi el mapeo de escenas a tiempos es exacto.
+    """
+    g = [(w, _norm(w)) for w in texto.split() if _norm(w)]
+    a = [p for p in whisper if _norm(p.w)]
+    if not a:
+        return []
+    sm = difflib.SequenceMatcher(None, [_norm(p.w) for p in a], [n for _, n in g], autojunk=False)
+    out: list[Palabra] = []
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        nuevas = [w for w, _ in g[j1:j2]]
+        if op == "equal":
+            out += [
+                Palabra(w=w, ini=a[i1 + k].ini, fin=a[i1 + k].fin) for k, w in enumerate(nuevas)
+            ]
+        elif op == "replace":
+            out += _repartir(nuevas, a[i1].ini, a[i2 - 1].fin)
+        elif op == "insert":
+            t0 = out[-1].fin if out else 0.0
+            t1 = a[i1].ini if i1 < len(a) else t0
+            minimo = 0.08 * len(nuevas)
+            if (
+                t1 - t0 < minimo and out
+            ):  # sin hueco en el audio: se toma el final de la palabra previa
+                prev = out[-1]
+                t0 = prev.fin - min(minimo, (prev.fin - prev.ini) / 2)
+                out[-1] = prev.model_copy(update={"fin": round(t0, 3)})
+                t1 = max(t1, prev.fin)
+            out += _repartir(nuevas, t0, t1)
+    return out
+
+
 class PasoSubtitulos(Paso):
     nombre = "subtitulos"
-    version = 1
+    version = 2
     entradas = ("voz.mp3", "guion.json")
     salidas = ("palabras.json", "subs.ass")
 
@@ -80,9 +138,15 @@ class PasoSubtitulos(Paso):
         guion = ctx.guion()
         tr: Transcriber = ctx.proveedor("transcribe", c.proveedor)
         res = tr.transcribir(ctx.ruta("voz.mp3"), c.idioma, pista=guion.texto)
+        palabras = corregir_con_guion(res.palabras, guion.texto)
+        if not palabras:
+            raise ProviderError("El transcriptor no devolvio palabras")
+        ctx.log.info(
+            "subtitulos: %d palabras de Whisper -> %d del guion", len(res.palabras), len(palabras)
+        )
         escribir_atomico(
             ctx.ruta("palabras.json"),
-            json.dumps([p.model_dump() for p in res.palabras], ensure_ascii=False, indent=1),
+            json.dumps([p.model_dump() for p in palabras], ensure_ascii=False, indent=1),
         )
-        escribir_atomico(ctx.ruta("subs.ass"), generar_ass(res.palabras, c, ctx.cfg.montaje))
+        escribir_atomico(ctx.ruta("subs.ass"), generar_ass(palabras, c, ctx.cfg.montaje))
         return res.coste

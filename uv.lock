@@ -1141,13 +1141,17 @@ source = { editable = "." }
 dependencies = [
     { name = "httpx" },
     { name = "jinja2" },
-    { name = "openai-whisper" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "rich" },
     { name = "tomli-w" },
-    { name = "torch" },
     { name = "typer" },
+]
+
+[package.optional-dependencies]
+gpu = [
+    { name = "openai-whisper" },
+    { name = "torch" },
 ]
 
 [package.dev-dependencies]
@@ -1162,14 +1166,15 @@ dev = [
 requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "jinja2", specifier = ">=3.1" },
-    { name = "openai-whisper" },
+    { name = "openai-whisper", marker = "extra == 'gpu'" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pydantic-settings", specifier = ">=2.3" },
     { name = "rich", specifier = ">=13" },
     { name = "tomli-w", specifier = ">=1.0" },
-    { name = "torch", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu128" },
+    { name = "torch", marker = "extra == 'gpu'", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu128" },
     { name = "typer", specifier = ">=0.29,<0.30" },
 ]
+provides-extras = ["gpu"]
 
 [package.metadata.requires-dev]
 dev = [

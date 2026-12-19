@@ -42,3 +42,45 @@ def test_comando_ffmpeg() -> None:
     assert "libx264" in cmd
     nv = construir_comando(MontajeCfg(codec="h264_nvenc"), ["a.png"], [0.0], 3.0, "o.mp4")
     assert "h264_nvenc" in nv and "libx264" not in nv
+
+
+def _w(texto: str, paso: float = 0.5) -> list[Palabra]:
+    return [Palabra(w=w, ini=i * paso, fin=(i + 1) * paso) for i, w in enumerate(texto.split())]
+
+
+def test_correccion_identidad() -> None:
+    from reelgen.pasos.subtitulos import corregir_con_guion
+
+    r = corregir_con_guion(_w("el pulpo nada"), "El pulpo nada")
+    assert [p.w for p in r] == ["El", "pulpo", "nada"] and r[1].ini == 0.5
+
+
+def test_correccion_ortografia_y_puntuacion() -> None:
+    from reelgen.pasos.subtitulos import corregir_con_guion
+
+    # Whisper oyo mal "oxigeno" y "azul"; el guion trae tildes, comas y signos
+    r = corregir_con_guion(
+        _w("porque usa cobre oxigeno es asul"), "Porque usa cobre, el oxígeno es azul."
+    )
+    assert [p.w for p in r] == ["Porque", "usa", "cobre,", "el", "oxígeno", "es", "azul."]
+    assert r[0].ini == 0.0 and r[-1].fin == 3.0  # el rango temporal se conserva
+    assert all(a.ini <= a.fin <= b.ini + 1e-9 for a, b in zip(r, r[1:], strict=False))
+
+
+def test_correccion_numero_a_letra_reparte_el_tramo() -> None:
+    from reelgen.pasos.subtitulos import corregir_con_guion
+
+    # Whisper escribio "3" donde el guion dice "tres corazones fuertes"
+    r = corregir_con_guion(_w("tiene 3 latidos"), "tiene tres corazones fuertes latidos")
+    assert [p.w for p in r] == ["tiene", "tres", "corazones", "fuertes", "latidos"]
+    assert r[1].ini == 0.5 and r[3].fin == 1.0  # los tres nuevos ocupan el tramo de "3"
+
+
+def test_correccion_descarta_lo_que_inventa_whisper_y_rellena_lo_que_falta() -> None:
+    from reelgen.pasos.subtitulos import corregir_con_guion
+
+    r = corregir_con_guion(_w("eh el pulpo nada"), "El pulpo nada rapido")
+    assert [p.w for p in r] == ["El", "pulpo", "nada", "rapido"]
+    assert (
+        r[0].ini == 0.5 and r[3].ini >= r[2].fin
+    )  # "rapido" no estaba en el audio: tramo minimo al final
