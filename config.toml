@@ -4,4 +4,6 @@
 # `reel config` muestra el valor final y de que capa viene.
 
 [voz]
-# voice_id = "..."
+voice_id = "pNInz6obpgDQGcFmaJgB"
+# Voz premade (Adam): el voice_id de tu .env es de la libreria y la API gratuita da 402.
+# Quita esta linea cuando tengas plan de pago para usar la voz de .env.

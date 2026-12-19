@@ -21,7 +21,7 @@ from .pasos.guion import PasoGuion
 from .pasos.imagenes import PasoImagenes
 from .pasos.montaje import PasoMontaje
 from .pasos.subtitulos import PasoSubtitulos
-from .pasos.voz import PasoVoz
+from .pasos.voz import GuionLargo, PasoVoz
 
 # El pipeline se declara aqui, en un solo sitio. El orden de ejecucion sale de entradas/salidas.
 PASOS: list[Paso] = [PasoGuion(), PasoVoz(), PasoSubtitulos(), PasoImagenes(), PasoMontaje()]
@@ -85,6 +85,17 @@ def hasta_paso(pasos: list[Paso], destino: str) -> list[Paso]:
 
 
 def ejecutar(
+    ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
+) -> dict[str, str]:
+    """Ejecuta los pasos; si la voz no cabe y `voz.si_excede = "regenerar"`, rehace el guion una vez."""
+    try:
+        return _ejecutar(ctx, pasos, hasta)
+    except GuionLargo as e:
+        ctx.log.warning("%s", e)
+        return _ejecutar(ctx, pasos, hasta)
+
+
+def _ejecutar(
     ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
 ) -> dict[str, str]:
     """Ejecuta los pasos en cuanto sus dependencias terminan; los independientes van en paralelo."""

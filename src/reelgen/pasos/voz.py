@@ -1,15 +1,32 @@
-"""Paso 2: guion -> voz.mp3 (TTS). Fase 1: sin control de duracion (fase 3)."""
+"""Paso 2: guion -> voz.mp3 (TTS) con control de duracion."""
 
 from typing import Any
 
+from ..artefactos import escribir_atomico
 from ..costes import Coste
+from ..errores import ReelgenError
+from ..ffmpeg import correr, duracion
 from ..providers.base import TTSProvider
 from .base import Contexto, Paso
+
+TOLERANCIA_S = 0.05
+
+
+class GuionLargo(ReelgenError):
+    """La voz no cabe ni acelerada al maximo: el pipeline rehace el guion mas corto (una vez)."""
+
+
+def plan_atempo(dur: float, maximo: float, atempo_max: float) -> tuple[float, float]:
+    """(factor de aceleracion, duracion final). Factor 1.0 si ya cabe."""
+    if dur <= maximo:
+        return 1.0, dur
+    factor = min(dur / maximo, atempo_max)
+    return factor, dur / factor
 
 
 class PasoVoz(Paso):
     nombre = "voz"
-    version = 1
+    version = 2
     entradas = ("guion.json",)
     salidas = ("voz.mp3",)
 
@@ -21,12 +38,53 @@ class PasoVoz(Paso):
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         v = ctx.cfg.voz
-        return {"proveedor": v.proveedor, "modelo": v.modelo, "voice_id": v.voice_id}
+        return {
+            "proveedor": v.proveedor,
+            "modelo": v.modelo,
+            "voice_id": v.voice_id or ctx.secretos.elevenlabs_voice_id,
+            "duracion_max_s": v.duracion_max_s,
+            "atempo_max": v.atempo_max,
+        }
 
     def run(self, ctx: Contexto) -> Coste:
-        guion = ctx.guion()
-        tmp = ctx.ruta(".voz.tmp.mp3")
-        tts: TTSProvider = ctx.proveedor("tts", ctx.cfg.voz.proveedor)
-        res = tts.sintetizar(guion.texto, tmp)
-        tmp.replace(ctx.ruta("voz.mp3"))
+        v, guion = ctx.cfg.voz, ctx.guion()
+        tts: TTSProvider = ctx.proveedor("tts", v.proveedor)
+        crudo = ctx.ruta(".voz_cruda.mp3")
+        res = tts.sintetizar(guion.texto, crudo)
+        dur = duracion(crudo)
+        factor, final = plan_atempo(dur, v.duracion_max_s, v.atempo_max)
+        if factor > 1.0:
+            ctx.log.info(
+                "voz: %.1f s > %.0f s, acelero x%.3f (queda en %.1f s)",
+                dur,
+                v.duracion_max_s,
+                factor,
+                final,
+            )
+            acelerada = ctx.ruta(".voz_acelerada.mp3")
+            correr(
+                ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", crudo.name,
+                 "-filter:a", f"atempo={factor:.4f}", acelerada.name],
+                ctx.carpeta,
+            )  # fmt: skip
+            crudo.unlink()
+            crudo = acelerada
+        if final > v.duracion_max_s + TOLERANCIA_S:
+            self._excede(ctx, dur, len(guion.texto.split()), final)
+        crudo.replace(ctx.ruta("voz.mp3"))
         return res.coste
+
+    def _excede(self, ctx: Contexto, dur: float, n_palabras: int, final: float) -> None:
+        v = ctx.cfg.voz
+        aviso = f"La voz dura {final:.1f} s incluso acelerada x{v.atempo_max}; el maximo es {v.duracion_max_s:.0f} s"
+        ajuste = ctx.ruta("ajuste_guion.txt")
+        if v.si_excede == "regenerar" and not ajuste.exists():
+            objetivo = int(n_palabras * v.duracion_max_s * v.atempo_max / dur * 0.95)
+            escribir_atomico(
+                ajuste,
+                f"El guion anterior duro {dur:.0f} s de voz y el maximo es {v.duracion_max_s:.0f} s. "
+                f"Hazlo mas corto: unas {objetivo} palabras en total como maximo, "
+                "conservando el gancho y el cierre en bucle.\n",
+            )
+            raise GuionLargo(aviso + ": rehago el guion mas corto")
+        ctx.log.warning("%s. Acorta el guion (guion.palabras_max) o sube voz.duracion_max_s", aviso)

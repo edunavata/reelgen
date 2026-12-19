@@ -43,8 +43,8 @@ def parsear(texto: str) -> Guion:
 
 class PasoGuion(Paso):
     nombre = "guion"
-    version = 2
-    entradas = ("idea.txt",)
+    version = 3
+    entradas = ("idea.txt", "ajuste_guion.txt")  # el ajuste lo escribe la voz si no cabe
     salidas = ("guion.json",)
 
     def proveedor(self, ctx: Contexto) -> str:
@@ -67,6 +67,9 @@ class PasoGuion(Paso):
 
     def run(self, ctx: Contexto) -> Coste:
         idea = ctx.ruta("idea.txt").read_text(encoding="utf-8").strip()
+        ajuste = ctx.ruta("ajuste_guion.txt")
+        if ajuste.exists():
+            idea += "\n\n" + ajuste.read_text(encoding="utf-8").strip()
         sistema = render_prompt(ctx)
         ctx.meta.prompt_guion = sha(sistema)[:12]
         llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)
