@@ -111,6 +111,16 @@ def catalogo_musica(home: Path | None = None) -> dict[str, dict[str, Any]]:
     return {k: v for k, v in sorted(datos.items()) if k in existen}
 
 
+def del_animo(catalogo: dict[str, dict[str, Any]], animo: str) -> dict[str, dict[str, Any]]:
+    a = animo.strip().lower()
+    return {k: v for k, v in catalogo.items() if a and str(v.get("animo", "")).strip().lower() == a}
+
+
+def preferidas(catalogo: dict[str, dict[str, Any]], animo: str) -> dict[str, dict[str, Any]]:
+    """Las canciones del catalogo con ese `animo`; si no hay ninguna (o no hay animo), todas."""
+    return del_animo(catalogo, animo) or catalogo
+
+
 def recursos(ctx: Contexto, home: Path | None = None) -> Recursos:
     """Musica: la tuya (`reel usar musica`) > la elegida por la edicion del catalogo > al azar."""
     home = home or raiz()
@@ -124,8 +134,12 @@ def recursos(ctx: Contexto, home: Path | None = None) -> Recursos:
         nombre = e.archivo if e and e.archivo in catalogo_musica(home) else None
         if elegida := next((p for p in disponibles if p.name == nombre), None):
             r.musica, r.motivo = elegida, e.motivo if e else ""
-        elif disponibles:
-            r.musica = random.Random(semilla_de(ctx) ^ 0x6D75).choice(disponibles)
+        elif disponibles:  # al azar; entre las del animo preferido si las hay
+            pref = ctx.cfg.edicion.animo_preferido
+            suyas = del_animo(catalogo_musica(home), pref) if pref else {}
+            r.musica = random.Random(semilla_de(ctx) ^ 0x6D75).choice(
+                [p for p in disponibles if p.name in suyas] or disponibles
+            )
     if c.sfx:
         for cat in CATEGORIAS_SFX:
             if archivos := listar_audio(home / "assets" / "sfx", cat + "_"):

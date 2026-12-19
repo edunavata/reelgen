@@ -29,7 +29,7 @@ from ..modelos import (
 )
 from ..providers.base import LLMProvider
 from .base import Contexto, Paso, semilla_de
-from .montaje import catalogo_musica
+from .montaje import catalogo_musica, preferidas
 
 
 def leer_palabras(carpeta: Path) -> list[Palabra]:
@@ -319,13 +319,14 @@ class PasoEdicion(Paso):
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         c = ctx.cfg.edicion
+        # sin animo preferido, la huella de siempre (no rehace la edicion de los videos viejos)
         h = {
-            "edicion": c.model_dump(),
+            "edicion": c.model_dump(exclude=None if c.animo_preferido else {"animo_preferido"}),
             "prompt": sha(_plantilla(c)) if c.modo == "llm" else "",
             "semilla": semilla_de(ctx) if c.modo == "sobrio" else 0,  # solo la usan las reglas
         }
         if c.modo == "llm" and (cat := catalogo_musica()):  # sin catalogo, la huella de siempre
-            h["catalogo_musica"] = cat
+            h["catalogo_musica"] = preferidas(cat, c.animo_preferido)
         return h
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
@@ -353,7 +354,7 @@ class PasoEdicion(Paso):
                 }
             )
             llm: LLMProvider = ctx.proveedor("llm", c.proveedor, cfg=cfg)
-            catalogo = catalogo_musica()
+            catalogo = preferidas(catalogo_musica(), c.animo_preferido)
             ed, coste, errores = pedir_edicion(
                 llm, render_prompt(c), entrada_llm(g, pals, c, catalogo), g, pals, c, ctx.log,
                 catalogo,

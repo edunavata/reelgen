@@ -133,3 +133,28 @@ def test_dry_run_elige_del_catalogo_y_lo_monta(
     antes = pipeline.huella(PasoEdicion(), ctx)
     (carpeta / "catalogo.toml").write_text('["tension.mp3"]\nanimo = "misterioso"\n')
     assert pipeline.huella(PasoEdicion(), ctx) != antes
+
+
+def test_formato_humor_prefiere_musica_de_humor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for d in ("formatos", "prompts"):
+        shutil.copytree(RAIZ / d, tmp_path / d)
+    monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
+    carpeta = con_musica(tmp_path, CATALOGO + '\n["zz_risas.mp3"]\nanimo = "Humor"\n')
+    (carpeta / "zz_risas.mp3").write_bytes(b"x")
+    cfg = cargar(cli={"formato": "humor"}).cfg
+    assert cfg.edicion.animo_preferido == "humor"
+    ctx = ctx_video(tmp_path, None)
+    ctx.cfg = cfg
+    paso = PasoEdicion()
+    assert list(paso.config_relevante(ctx)["catalogo_musica"]) == ["zz_risas.mp3"]  # solo esa
+    assert recursos(ctx, tmp_path).musica == carpeta / "zz_risas.mp3"  # al azar: entre las suyas
+
+    # sin canciones de humor: todo el catalogo, como siempre
+    (carpeta / "catalogo.toml").write_text(CATALOGO)
+    assert list(paso.config_relevante(ctx)["catalogo_musica"]) == ["calma.mp3", "tension.mp3"]
+    # sin animo preferido, la huella no cambia respecto a antes de existir la opcion
+    (tmp_path / "otro").mkdir()
+    normal = ctx_video(tmp_path / "otro", None)
+    assert "animo_preferido" not in paso.config_relevante(normal)["edicion"]

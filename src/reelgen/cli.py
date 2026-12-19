@@ -25,10 +25,31 @@ CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "edicion", "imagenes", "profund
 
 
 class GrupoPorDefecto(TyperGroup):
-    """`reel "idea"` equivale a `reel generar "idea"`; `reel estado` etc. siguen siendo subcomandos."""
+    """`reel "idea"` equivale a `reel generar "idea"`; `reel estado` etc. siguen siendo subcomandos.
+
+    Una sola palabra que no es un subcomando (`reel help`, `reel estdo`) muestra la ayuda en vez
+    de crear un video: una idea de una palabra va con `reel generar palabra`.
+    """
 
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
-        if args and args[0] not in self.commands and args[0] not in ("--help",):
+        primero = args[0] if args else ""
+        if primero == "help":
+            if len(args) > 1 and args[1] in self.commands:  # reel help estado
+                args = [args[1], "--help"]
+            else:
+                typer.echo(ctx.get_help())
+                ctx.exit(0)
+        elif primero and primero not in self.commands and not primero.startswith("-"):
+            if len(primero.split()) == 1:
+                typer.echo(ctx.get_help())
+                err.print(
+                    f"[red]Error: '{primero}' no es un subcomando. Para una idea de una sola "
+                    f'palabra: reel generar "{primero}"[/red]',
+                    highlight=False,
+                )
+                ctx.exit(2)
+            args = ["generar", *args]
+        elif primero.startswith("-") and primero != "--help":  # reel --dry-run "idea"
             args = ["generar", *args]
         return super().parse_args(ctx, args)
 
@@ -61,7 +82,7 @@ def comando(fn: Callable[P, R]) -> Callable[P, R]:
 
 
 Formato = Annotated[
-    str | None, typer.Option("--formato", help="Preset de formatos/ (curiosidad, top5...)")
+    str | None, typer.Option("--formato", help="Preset de formatos/ (curiosidad, top5, humor...)")
 ]
 DryRun = Annotated[bool, typer.Option("--dry-run", help="Proveedores falsos: sin APIs ni GPU")]
 Si = Annotated[bool, typer.Option("--si", help="No pedir confirmacion de coste")]

@@ -106,6 +106,7 @@ class EdicionCfg(_Seccion):
     transicion_max: int = 1
     separacion_min_s: float = 3.0  # entre eventos (salvo golpe de zoom + pop del climax)
     inicio_libre_s: float = 0.5  # sin efectos al principio, solo el titular
+    animo_preferido: str = ""  # si el catalogo de musica tiene canciones con ese animo, solo esas
 
 
 class ProfundidadCfg(_Seccion):

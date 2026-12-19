@@ -322,3 +322,14 @@ def test_lista_de_videos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     for columna in ("fecha", "titulo", "duracion", "estado", "coste"):
         assert columna in salida
     assert "una idea" in salida and "pendiente" in salida and "~0.000 USD" in salida
+
+
+def test_preset_humor_folleto_absurdo_sin_aviso(tmp_path: Path) -> None:
+    (tmp_path / "idea.txt").write_text("idea")
+    res = cargar(cli={"formato": "humor"})
+    assert res.cfg.guion.prompt == "humor.md" and res.cfg.guion.si_aviso == "continuar"
+    ctx = Contexto(cfg=res.cfg, secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
+    p = render_prompt(ctx)
+    assert "folleto" in p and "absurdo" in p and "bucle" in p and "Datos inventados" in p
+    assert '"aviso"' not in p.split("Reglas:")[0]  # el esquema no tiene aviso
+    assert "{{" not in p and "{%" not in p and "25 a 30 segundos" in p

@@ -10,6 +10,12 @@ cp .env.example .env           # OPENROUTER_API_KEY, ELEVENLABS_API_KEY, ELEVENL
 uv tool install -e ".[gpu]"    # opcional: el comando `reel` en todo el sistema
 ```
 
+**Tras anadir o actualizar dependencias** (un `git pull` que cambie `pyproject.toml`/`uv.lock`), reinstala el comando global o seguira con las viejas (por ejemplo, sin OpenCV ni transformers):
+
+```bash
+uv tool install --reinstall -e ".[gpu]"
+```
+
 Necesitas `ffmpeg`, y `claude` (Claude Code con sesion iniciada) para el guion por defecto. Prueba sin gastar nada con `reel "idea" --dry-run`.
 La voz: la API gratuita de ElevenLabs no admite voces de la libreria (error 402); usa una *premade* en `[voz] voice_id` de `config.toml`.
 
@@ -20,6 +26,9 @@ reel "los pulpos tienen tres corazones"       # todo automatico
 reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, edicion, imagenes, profundidad, montaje)
 reel "idea" --revisar                         # para tras el guion, abre $EDITOR con guion.json y sigue al cerrarlo
 reel "idea" --llm openrouter --formato top5   # otro backend de guion / otro preset
+reel "mi amigo Dani y sus siestas" --formato humor   # satira y vacile entre amigos
+reel generar gatos                            # idea de una sola palabra (`reel gatos` muestra la ayuda)
+reel help [subcomando]                        # ayuda; un subcomando desconocido tambien la muestra
 reel config                                   # config final y de que capa viene cada valor
 ```
 
@@ -61,7 +70,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 ## Hecho para enganchar
 
-**Guion** (`prompts/curiosidad.md`, preset `top5` para cuenta atras 5 a 1): 25-30 s (`[guion] duracion_min_s/max_s`), `titular` de 2-5 palabras, 1-2 palabras de `enfasis` por escena (literales del texto, se validan) y un re-enganche obligatorio hacia la mitad (`reenganche`). Los limites de palabras salen de la duracion y del **ritmo medido** de tu voz: cada vez que se genera voz se guardan las palabras/s por `voice_id` en `estado.json` (local, fuera de git); con voz manual, por video. El paso guion usa el valor medido si existe.
+**Guion** (`prompts/curiosidad.md`, preset `top5` para cuenta atras 5 a 1, preset `humor` con `prompts/humor.md`: satira y vacile entre amigos, datos inventados exagerados hasta el absurdo (nunca con pinta de estadistica real), sin `aviso`, narrador de folleto entusiasta que contrasta con lo que cuenta y cierre en bucle): 25-30 s (`[guion] duracion_min_s/max_s`), `titular` de 2-5 palabras, 1-2 palabras de `enfasis` por escena (literales del texto, se validan) y un re-enganche obligatorio hacia la mitad (`reenganche`). Los limites de palabras salen de la duracion y del **ritmo medido** de tu voz: cada vez que se genera voz se guardan las palabras/s por `voice_id` en `estado.json` (local, fuera de git); con voz manual, por video. El paso guion usa el valor medido si existe.
 
 **Edicion** (paso `edicion`, entre subtitulos y montaje; pieza `edicion.json`): decide el movimiento de camara de cada escena (`zoom_in`, `zoom_out`, `pan_izq`, `pan_der`, `pan_arriba`, `fijo`; `suave` o `media`) y los pocos efectos que marcan la estructura (gancho, re-enganche, revelacion, cierre). Los eventos (`golpe_zoom`, `pop`, `whoosh`, `transicion`) se anclan a un **indice de palabra** de `palabras.json` y llevan un `motivo` obligatorio (util para depurar). Lo hace un LLM propio (`[edicion] proveedor`/`modelo`, por defecto `claude`/`sonnet`, independiente de `[guion]`; prompt en `prompts/edicion.md`), con presupuestos duros validados en codigo: `golpe_zoom_max = 3`, `pop_max = 3`, `whoosh_max = 4`, `transicion_max = 1`, `separacion_min_s = 3.0` entre eventos, nada en los primeros `inicio_libre_s = 0.5`, y como mucho un momento con golpe de zoom y pop juntos (el climax); el whoosh solo en cambios de escena y la transicion en el re-enganche. Si no cumple, se reintenta 2 veces con los errores concretos; si sigue fallando, se usan las reglas sobrias con un aviso (el video no se bloquea). `[edicion] modo = "sobrio"` salta el LLM y usa solo las reglas: camara que no repite movimiento, re-enganche y pocos efectos repartidos. `reel usar edicion fichero.json` (se valida), `fijar`, `soltar` y `rehacer edicion` funcionan como con cualquier pieza. Su huella depende del texto del guion, de `palabras.json`, de la config de edicion y del hash del prompt.
 
@@ -73,7 +82,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Subtitulos** (`[subtitulos]`): palabra que suena en `color_activo`; las de enfasis en `color_enfasis` (naranja) y `escala_enfasis` (125 %) cuando suenan.
 
-**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): la tuya con `reel usar musica` manda sobre todo; si no, con `assets/musica/catalogo.toml` (opcional) el paso edicion elige la cancion segun el tono del guion y guarda su motivo en `edicion.json` (`reel estado` lo muestra); sin catalogo, o si la elegida ya no esta en el, una al azar con la semilla del video. Formato del catalogo, una tabla por cancion (las que no existan en la carpeta se ignoran; cambiarlo rehace la edicion):
+**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): la tuya con `reel usar musica` manda sobre todo; si no, con `assets/musica/catalogo.toml` (opcional) el paso edicion elige la cancion segun el tono del guion y guarda su motivo en `edicion.json` (`reel estado` lo muestra); sin catalogo, o si la elegida ya no esta en el, una al azar con la semilla del video. `[edicion] animo_preferido` (el preset `humor` pone `"humor"`): si el catalogo tiene canciones con ese `animo`, se elige solo entre ellas (tambien al azar); si no tiene ninguna, entre todas. Formato del catalogo, una tabla por cancion (las que no existan en la carpeta se ignoran; cambiarlo rehace la edicion):
 
 ```toml
 ["zephiramusic-abstract-lofi-602638.mp3"]
