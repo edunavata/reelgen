@@ -26,6 +26,7 @@ def plan_atempo(dur: float, maximo: float, atempo_max: float) -> tuple[float, fl
 
 class PasoVoz(Paso):
     nombre = "voz"
+    pieza = "voz"
     version = 2
     entradas = ("guion.json",)
     salidas = ("voz.mp3",)
@@ -45,6 +46,17 @@ class PasoVoz(Paso):
             "duracion_max_s": v.duracion_max_s,
             "atempo_max": v.atempo_max,
         }
+
+    def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
+        if ctx.cfg.voz.proveedor == "fake":
+            return 0.0
+        g = ctx.cfg.guion
+        caracteres = (
+            g.duracion_objetivo_s * g.palabras_por_segundo * 6.3
+            if incierto
+            else len(ctx.guion().texto)
+        )
+        return caracteres / 1000 * ctx.cfg.precios.tts_usd_por_1k_caracteres
 
     def run(self, ctx: Contexto) -> Coste:
         v, guion = ctx.cfg.voz, ctx.guion()

@@ -1,27 +1,27 @@
 """CLI `reel`. Sin subcomando, `reel "idea"` genera un reel."""
 
+import functools
 import json
-import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, ParamSpec, TypeVar
 
 import typer
 from rich.console import Console
+from rich.prompt import Confirm
 from rich.table import Table
 from typer.core import TyperGroup
 
-from . import pipeline
+from . import acciones, piezas, pipeline
 from .config import cargar, cargar_secretos
 from .costes import formatear
-from .errores import ReelgenError
-from .ffmpeg import duracion
-from .modelos import Guion
+from .errores import ConfigError, ReelgenError
 
 CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "imagenes")
 
 
 class GrupoPorDefecto(TyperGroup):
-    """`reel "idea"` equivale a `reel generar "idea"`; `reel config` sigue siendo un subcomando."""
+    """`reel "idea"` equivale a `reel generar "idea"`; `reel estado` etc. siguen siendo subcomandos."""
 
     def parse_args(self, ctx: Any, args: list[str]) -> list[str]:
         if args and args[0] not in self.commands and args[0] not in ("--help",):
@@ -31,6 +31,40 @@ class GrupoPorDefecto(TyperGroup):
 
 app = typer.Typer(cls=GrupoPorDefecto, add_completion=False, no_args_is_help=True)
 consola = Console()
+err = Console(stderr=True)
+
+P = ParamSpec("P")
+R = TypeVar("R")
+
+
+def comando(fn: Callable[P, R]) -> Callable[P, R]:
+    """Errores propios: una linea en rojo y salida 1. Traceback solo con --debug."""
+
+    @functools.wraps(fn)
+    def envoltura(*a: P.args, **k: P.kwargs) -> R:
+        try:
+            return fn(*a, **k)
+        except ReelgenError as e:
+            if k.get("debug"):
+                raise
+            linea = " ".join(str(e).split())
+            err.print(
+                f"[red]Error: {linea[:400]}{'…' if len(linea) > 400 else ''}[/red]", highlight=False
+            )
+            raise typer.Exit(1) from e
+
+    return envoltura
+
+
+Formato = Annotated[
+    str | None, typer.Option("--formato", help="Preset de formatos/ (curiosidad, top5...)")
+]
+DryRun = Annotated[bool, typer.Option("--dry-run", help="Proveedores falsos: sin APIs ni GPU")]
+Si = Annotated[bool, typer.Option("--si", help="No pedir confirmacion de coste")]
+Debug = Annotated[bool, typer.Option("--debug", help="Mostrar el traceback de los errores")]
+Video = Annotated[
+    str | None, typer.Argument(help="Ruta o fragmento del slug; por defecto, el ultimo")
+]
 
 
 def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str, Any]:
@@ -45,13 +79,21 @@ def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str,
     return o
 
 
-Formato = Annotated[
-    str | None, typer.Option("--formato", help="Preset de formatos/ (curiosidad, top5...)")
-]
-DryRun = Annotated[bool, typer.Option("--dry-run", help="Proveedores falsos: sin APIs ni GPU")]
+def _video_y(args: list[str] | None, *, n: int, que: str) -> tuple[str | None, list[str]]:
+    """Separa `[video] resto...` donde `resto` tiene `n` elementos."""
+    a = args or []
+    if len(a) == n:
+        return None, a
+    if len(a) == n + 1:
+        return a[0], a[1:]
+    raise ConfigError(f"Uso: reel {que}")
+
+
+# --- crear ---------------------------------------------------------------------------------
 
 
 @app.command()
+@comando
 def generar(
     idea: Annotated[str, typer.Argument(help="La idea del reel")],
     formato: Formato = None,
@@ -61,46 +103,197 @@ def generar(
         str | None,
         typer.Option(help="Parar tras este paso: guion, voz, subtitulos, imagenes, montaje"),
     ] = None,
+    si: Si = False,
     verboso: Annotated[bool, typer.Option("--verboso", "-v")] = False,
+    debug: Debug = False,
 ) -> None:
-    """Genera un reel a partir de una idea."""
-    try:
-        cli = _overrides(formato, llm, dry_run)
-        carpeta = pipeline.nueva_carpeta(idea, cli)
-        res = cargar(cli=cli, carpeta_video=carpeta)
-        ctx = pipeline.contexto(
-            carpeta, res.cfg, cargar_secretos(), interactivo=sys.stdin.isatty(), verboso=verboso
-        )
-        pipeline.ejecutar(ctx, hasta=hasta)
-    except ReelgenError as e:
-        consola.print(f"[red]Error:[/red] {e}")
-        raise typer.Exit(1) from e
-    if hasta and not (carpeta / "reel.mp4").exists():
-        consola.print(f"\n[bold green]Listo hasta '{hasta}':[/bold green] {carpeta}")
-        consola.print(f"coste {formatear(ctx.costes.total)}")
-        return
-    guion = Guion.model_validate_json((carpeta / "guion.json").read_text(encoding="utf-8"))
-    consola.print(f"\n[bold green]Listo:[/bold green] {carpeta / 'reel.mp4'}")
-    consola.print(
-        f"{duracion(carpeta / 'reel.mp4'):.1f} s · {len(guion.escenas)} escenas · "
-        f"coste {formatear(ctx.costes.total)}"
+    """Crea un video a partir de una idea."""
+    cli = _overrides(formato, llm, dry_run)
+    if hasta:
+        pipeline.hasta_paso(pipeline.PASOS, hasta)  # valida el nombre antes de crear carpeta
+    carpeta = pipeline.nueva_carpeta(idea, cli)
+    res = cargar(cli=cli, carpeta_video=carpeta)
+    ctx = pipeline.contexto(
+        carpeta, res.cfg, cargar_secretos(), interactivo=acciones.es_tty(), verboso=verboso
     )
+    acciones.terminar(ctx, acciones.reensamblar(ctx, si=si, hasta=hasta), hasta)
+
+
+# --- ver -----------------------------------------------------------------------------------
 
 
 @app.command()
+@comando
+def estado(video: Video = None, debug: Debug = False) -> None:
+    """Piezas del video: origen, si estan al dia o se rehacen, y coste de lo pendiente."""
+    ctx = acciones.abrir_contexto(video)
+    plan = pipeline.calcular_plan(ctx)
+    t = Table("pieza", "origen", "estado", title=ctx.carpeta.name)
+
+    def fila(pieza: str, origen: str, pendiente: bool, motivo: str) -> None:
+        t.add_row(
+            pieza,
+            origen,
+            f"[yellow]se rehara[/yellow] ({motivo})" if pendiente else "[green]al dia[/green]",
+        )
+
+    # primero las piezas (lo que puedes cambiar), al final lo derivado
+    for p in (x for x in plan.piezas if x.origen != "derivado"):
+        fila(p.pieza, p.origen, p.pendiente, p.motivo)
+    musica = ctx.ruta("musica.mp3").exists()
+    t.add_row(
+        "musica",
+        "manual" if musica else "[dim]—[/dim]",
+        "[green]al dia[/green]" if musica else "[dim]sin musica[/dim]",
+    )
+    for p in (x for x in plan.piezas if x.origen == "derivado"):
+        fila(p.pieza, p.origen, p.pendiente, p.motivo)
+    consola.print(t)
+    consola.print(f"Coste estimado de lo pendiente: {formatear(plan.coste_usd)}")
+
+
+@app.command()
+@comando
+def texto(video: Video = None, debug: Debug = False) -> None:
+    """Narracion lista para pegar (y copiada con wl-copy si existe)."""
+    ctx = acciones.abrir_contexto(video)
+    if not ctx.ruta("guion.json").exists():
+        raise ConfigError(
+            f"Este video aun no tiene guion: reel reanudar {ctx.carpeta.name} --hasta guion"
+        )
+    narracion = ctx.guion().texto
+    print(narracion)
+    if acciones.copiar_al_portapapeles(narracion):
+        err.print("[dim](copiado al portapapeles)[/dim]")
+
+
+@app.command()
+@comando
+def abrir(video: Video = None, debug: Debug = False) -> None:
+    """Abre el reel.mp4 con xdg-open."""
+    ctx = acciones.abrir_contexto(video)
+    if not ctx.ruta("reel.mp4").exists():
+        raise ConfigError(f"{ctx.carpeta.name} aun no tiene reel.mp4: reel reanudar")
+    acciones.abrir_archivo(ctx.ruta("reel.mp4"), estricto=True)
+
+
+# --- cambiar piezas ------------------------------------------------------------------------
+
+
+def _aplicar(ctx: Any, si: bool) -> None:
+    ctx.guardar_meta()
+    acciones.terminar(ctx, acciones.reensamblar(ctx, si=si))
+
+
+@app.command()
+@comando
+def usar(
+    args: Annotated[
+        list[str] | None,
+        typer.Argument(metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | musica"),
+    ] = None,
+    si: Si = False,
+    debug: Debug = False,
+) -> None:
+    """Mete una pieza tuya (voz, imagen:N, musica) y reensambla."""
+    video, (pieza, archivo) = _video_y(args, n=2, que="usar [video] voz|imagen:N|musica <archivo>")
+    ctx = acciones.abrir_contexto(video)
+    p = piezas.parsear(pieza)
+    piezas.guardar_manual(ctx.carpeta, ctx.meta, p, Path(archivo), ctx.cfg.imagenes.aspect_ratio)
+    consola.print(f"{p}: usando {archivo} (manual)")
+    _aplicar(ctx, si)
+
+
+@app.command()
+@comando
+def fijar(
+    args: Annotated[
+        list[str] | None, typer.Argument(metavar="[VIDEO] PIEZA", help="guion | voz | imagen:N")
+    ] = None,
+    si: Si = False,
+    debug: Debug = False,
+) -> None:
+    """Congela una pieza generada: no se vuelve a regenerar."""
+    video, (pieza,) = _video_y(args, n=1, que="fijar [video] guion|voz|imagen:N")
+    ctx = acciones.abrir_contexto(video)
+    consola.print(piezas.fijar(ctx.carpeta, ctx.meta, piezas.parsear(pieza)))
+    _aplicar(ctx, si)
+
+
+@app.command()
+@comando
+def soltar(
+    args: Annotated[list[str] | None, typer.Argument(metavar="[VIDEO] PIEZA")] = None,
+    si: Si = False,
+    debug: Debug = False,
+) -> None:
+    """Vuelve una pieza a origen generado (una manual se regenerara)."""
+    video, (pieza,) = _video_y(args, n=1, que="soltar [video] <pieza>")
+    ctx = acciones.abrir_contexto(video)
+    consola.print(piezas.soltar(ctx.carpeta, ctx.meta, piezas.parsear(pieza)))
+    _aplicar(ctx, si)
+
+
+@app.command()
+@comando
+def rehacer(
+    args: Annotated[
+        list[str] | None,
+        typer.Argument(
+            metavar="[VIDEO] PIEZA", help="guion | voz | imagen:N | imagenes | subtitulos | montaje"
+        ),
+    ] = None,
+    si: Si = False,
+    debug: Debug = False,
+) -> None:
+    """Regenera una pieza (si esta fijada o es manual, pide confirmacion)."""
+    video, (pieza,) = _video_y(args, n=1, que="rehacer [video] <pieza>")
+    ctx = acciones.abrir_contexto(video)
+    p = piezas.parsear(pieza, admitir_pasos=True)
+    perdidas = piezas.marcar_para_rehacer(ctx.carpeta, ctx.meta, p)
+    if perdidas and not si:
+        if not acciones.es_tty():
+            raise ConfigError(
+                f"{', '.join(perdidas)} esta fijada o es manual: usa --si para regenerarla igualmente"
+            )
+        if not Confirm.ask(
+            f"{', '.join(perdidas)} esta fijada o es manual y se perdera. ¿Regenerarla?",
+            default=False,
+        ):
+            consola.print("Cancelado: no se ha cambiado nada.")
+            return
+    _aplicar(ctx, si)
+
+
+@app.command()
+@comando
+def reanudar(
+    video: Video = None,
+    hasta: Annotated[str | None, typer.Option(help="Parar tras este paso")] = None,
+    si: Si = False,
+    verboso: Annotated[bool, typer.Option("--verboso", "-v")] = False,
+    debug: Debug = False,
+) -> None:
+    """Reejecuta el pipeline sobre un video, usando la cache."""
+    ctx = acciones.abrir_contexto(video, verboso=verboso)
+    acciones.terminar(ctx, acciones.reensamblar(ctx, si=si, hasta=hasta), hasta)
+
+
+# --- config --------------------------------------------------------------------------------
+
+
+@app.command()
+@comando
 def config(
     formato: Formato = None,
     dry_run: DryRun = False,
     video: Annotated[
         Path | None, typer.Option(help="Carpeta de un video: incluye su config.toml")
     ] = None,
+    debug: Debug = False,
 ) -> None:
     """Muestra la config final y la capa de la que sale cada valor."""
-    try:
-        res = cargar(cli=_overrides(formato, None, dry_run), carpeta_video=video)
-    except ReelgenError as e:
-        consola.print(f"[red]Error:[/red] {e}")
-        raise typer.Exit(1) from e
+    res = cargar(cli=_overrides(formato, None, dry_run), carpeta_video=video)
     t = Table("clave", "valor", "origen")
     plano = _plano(json.loads(res.cfg.model_dump_json()))
     for k, v in plano.items():

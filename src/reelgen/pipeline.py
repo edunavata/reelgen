@@ -4,6 +4,7 @@ import re
 import time
 import unicodedata
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -47,6 +48,15 @@ def huella(paso: Paso, ctx: Contexto) -> str:
 
 
 def _ejecutar_uno(paso: Paso, ctx: Contexto) -> str:
+    origen = ctx.meta.origen.get(paso.pieza, "generado") if paso.pieza else "generado"
+    if origen != "generado":  # manual/fijada: es una entrada, nunca se regenera ni se sobrescribe
+        if not paso.salida_valida(ctx):
+            raise ConfigError(
+                f"{paso.pieza} es {origen} pero su fichero falta o no es valido: usa "
+                f"`reel soltar {paso.pieza}` para volver a generarla"
+            )
+        ctx.log.info("%s: %s, no se regenera", paso.nombre, origen)
+        return origen
     h = huella(paso, ctx)
     previo = ctx.meta.pasos.get(paso.nombre)
     if previo and previo.huella == h and paso.salida_valida(ctx):
@@ -118,6 +128,107 @@ def _ejecutar(
                 estado[n] = f.result()  # relanza el error del paso
                 hechos.add(n)
     return estado
+
+
+# --- plan: que se rehara y cuanto cuesta ---------------------------------------------------
+
+
+@dataclass
+class EstadoPieza:
+    pieza: str
+    origen: str
+    pendiente: bool
+    motivo: str = ""
+
+
+@dataclass
+class Plan:
+    piezas: list[EstadoPieza] = field(default_factory=list)
+    pasos: list[str] = field(default_factory=list)  # pasos con algo que hacer
+    coste_usd: float = 0.0
+
+    def pendientes(self) -> list[EstadoPieza]:
+        return [p for p in self.piezas if p.pendiente]
+
+
+def calcular_plan(ctx: Contexto, pasos: list[Paso] | None = None) -> Plan:
+    """Que se rehara (sin ejecutar nada) y su coste estimado.
+
+    Un paso pendiente hace pendientes a sus dependientes: no se sabe aun si su entrada cambiara.
+    """
+    pasos = pasos or PASOS
+    deps = dependencias(pasos)
+    plan = Plan()
+    motivo_de: dict[str, str] = {}
+    for paso in pasos:
+        n = paso.nombre
+        pendiente_dep = next((d for d in deps[n] if d in motivo_de), None)
+        incierto = pendiente_dep is not None
+        if paso.pieza:
+            origen = ctx.meta.origen.get(paso.pieza, "generado")
+            if origen != "generado":
+                ok = paso.salida_valida(ctx)
+                plan.piezas.append(
+                    EstadoPieza(paso.pieza, origen, not ok, "" if ok else "falta su fichero")
+                )
+                if not ok:
+                    motivo_de[n] = "falta su fichero"
+                continue
+        if isinstance(paso, PasoImagenes):
+            _plan_imagenes(ctx, paso, plan, incierto, pendiente_dep)
+            if any(p.pendiente for p in plan.piezas if p.pieza.startswith("imagen:")):
+                motivo_de[n] = "imagenes"
+        else:
+            motivo = _motivo_paso(ctx, paso, pendiente_dep)
+            if paso.pieza or n in ("subtitulos", "montaje"):
+                plan.piezas.append(
+                    EstadoPieza(
+                        paso.pieza or n,
+                        "generado" if paso.pieza else "derivado",
+                        bool(motivo),
+                        motivo,
+                    )
+                )
+            if motivo:
+                motivo_de[n] = motivo
+        if n in motivo_de:
+            plan.pasos.append(n)
+            plan.coste_usd += paso.coste_estimado(ctx, incierto)
+    return plan
+
+
+def _motivo_paso(ctx: Contexto, paso: Paso, pendiente_dep: str | None) -> str:
+    if pendiente_dep:
+        return f"depende de {pendiente_dep}"
+    previo = ctx.meta.pasos.get(paso.nombre)
+    if previo is None:
+        return "no existe todavia"
+    if previo.huella != huella(paso, ctx):
+        return "cambio una entrada, la config o la version del paso"
+    if not paso.salida_valida(ctx):
+        return "falta su salida"
+    return ""
+
+
+def _plan_imagenes(
+    ctx: Contexto, paso: PasoImagenes, plan: Plan, incierto: bool, pendiente_dep: str | None
+) -> None:
+    if incierto or not ctx.ruta("guion.json").exists():
+        g = ctx.cfg.guion
+        for i in range(1, (g.escenas_min + g.escenas_max) // 2 + 1):
+            o = ctx.meta.origen.get(f"imagen:{i}", "generado")
+            if o == "generado":
+                plan.piezas.append(
+                    EstadoPieza(f"imagen:{i}", o, True, f"depende de {pendiente_dep or 'guion'}")
+                )
+            else:
+                plan.piezas.append(EstadoPieza(f"imagen:{i}", o, False))
+        return
+    guion = ctx.guion()
+    for i in range(1, len(guion.escenas) + 1):
+        pend, motivo = paso.estado_escena(ctx, guion, i)
+        o = ctx.meta.origen.get(f"imagen:{i}", "generado")
+        plan.piezas.append(EstadoPieza(f"imagen:{i}", o, pend, motivo))
 
 
 # --- videos --------------------------------------------------------------------------------

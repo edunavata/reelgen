@@ -31,7 +31,12 @@ def inicios_de_escena(textos: list[str], pals: list[Palabra]) -> list[float]:
 
 
 def construir_comando(
-    cfg: MontajeCfg, imagenes: list[str], inicios: list[float], total: float, salida: str
+    cfg: MontajeCfg,
+    imagenes: list[str],
+    inicios: list[float],
+    total: float,
+    salida: str,
+    musica: bool = False,
 ) -> list[str]:
     """Comando ffmpeg (se ejecuta con cwd = carpeta del video)."""
     finales = inicios[1:] + [total]
@@ -39,6 +44,8 @@ def construir_comando(
     for img in imagenes:
         cmd += ["-i", img]
     cmd += ["-i", "voz.mp3"]
+    if musica:  # en bucle hasta que acabe la voz
+        cmd += ["-stream_loop", "-1", "-i", "musica.mp3"]
 
     w, h = cfg.ancho, cfg.alto
     filtros, etiquetas = [], []
@@ -56,7 +63,13 @@ def construir_comando(
     filtros.append(
         f"{''.join(etiquetas)}concat=n={n}:v=1:a=0,subtitles=subs.ass,format=yuv420p[vout]"
     )
-    filtros.append(f"[{n}:a]loudnorm=I={cfg.lufs}:TP=-1.5:LRA=11[aout]")
+    loud = f"loudnorm=I={cfg.lufs}:TP=-1.5:LRA=11"
+    if musica:
+        filtros.append(f"[{n}:a]{loud}[voz]")
+        filtros.append(f"[{n + 1}:a]volume={cfg.vol_musica}[mus]")
+        filtros.append("[voz][mus]amix=inputs=2:duration=first:normalize=0[aout]")
+    else:
+        filtros.append(f"[{n}:a]{loud}[aout]")
 
     if cfg.codec == "h264_nvenc":
         video = ["-c:v", "h264_nvenc", "-preset", cfg.preset_nvenc, "-cq", str(cfg.crf)]
@@ -69,14 +82,14 @@ def construir_comando(
 
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 1
-    entradas = ("guion.json", "voz.mp3", "palabras.json", "subs.ass", "img_*")
+    version = 2
+    entradas = ("guion.json", "voz.mp3", "palabras.json", "subs.ass", "img_*", "musica.mp3")
     salidas = ("reel.mp4",)
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
         h = {
             e: hash_artefacto(ctx.carpeta, e)
-            for e in ("voz.mp3", "palabras.json", "subs.ass", "img_*")
+            for e in ("voz.mp3", "palabras.json", "subs.ass", "img_*", "musica.mp3")
         }
         return {**h, "textos": [e.texto for e in ctx.guion().escenas]}  # los prompts no afectan
 
@@ -102,6 +115,11 @@ class PasoMontaje(Paso):
         for i, (ini, fin) in enumerate(zip(inicios, [*inicios[1:], total], strict=True), start=1):
             ctx.log.info("escena %02d  %6.2fs -> %6.2fs  (%.1fs)", i, ini, fin, fin - ini)
         tmp = ".reel.tmp.mp4"
-        correr(construir_comando(c, imagenes, inicios, total, tmp), ctx.carpeta)
+        correr(
+            construir_comando(
+                c, imagenes, inicios, total, tmp, musica=ctx.ruta("musica.mp3").exists()
+            ),
+            ctx.carpeta,
+        )
         ctx.ruta(tmp).replace(ctx.ruta("reel.mp4"))
         return Coste()

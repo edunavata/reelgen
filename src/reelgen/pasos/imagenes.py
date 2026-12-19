@@ -5,7 +5,7 @@ from typing import Any
 
 from ..artefactos import ficheros, sha_json
 from ..costes import Coste
-from ..errores import ProviderError
+from ..errores import ConfigError, ProviderError
 from ..modelos import Guion
 from ..providers.base import ImageProvider
 from .base import Contexto, Paso
@@ -41,6 +41,34 @@ class PasoImagenes(Paso):
         n = len(self._guion(ctx).escenas)
         return all(ficheros(ctx.carpeta, f"img_{i:02d}.*") for i in range(1, n + 1))
 
+    def estado_escena(self, ctx: Contexto, guion: Guion, i: int) -> tuple[bool, str]:
+        """(pendiente, motivo) de la imagen de la escena i, segun su origen y su huella."""
+        c = ctx.cfg.imagenes
+        previas = ficheros(ctx.carpeta, f"img_{i:02d}.*")
+        if ctx.meta.origen.get(f"imagen:{i}", "generado") != "generado":
+            return (not previas, "falta el fichero de la pieza manual/fijada")
+        if not previas:
+            return True, "no existe"
+        esc = guion.escenas[i - 1]
+        h = huella_escena(esc.prompt, guion.estilo, c.modelo, c.proveedor)
+        previa = ctx.meta.imagenes.get(f"{i:02d}")
+        if previa is None:
+            return True, "pendiente de regenerar"
+        if previa != h:
+            return True, "cambio su prompt, el estilo o el modelo"
+        return False, ""
+
+    def escenas_pendientes(self, ctx: Contexto) -> list[int]:
+        g = self._guion(ctx)
+        return [i for i in range(1, len(g.escenas) + 1) if self.estado_escena(ctx, g, i)[0]]
+
+    def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
+        if ctx.cfg.imagenes.proveedor == "fake":
+            return 0.0
+        g = ctx.cfg.guion
+        n = (g.escenas_min + g.escenas_max) // 2 if incierto else len(self.escenas_pendientes(ctx))
+        return n * ctx.cfg.precios.imagen_usd
+
     def run(self, ctx: Contexto) -> Coste:
         guion, c = self._guion(ctx), ctx.cfg.imagenes
         prov: ImageProvider = ctx.proveedor("images", c.proveedor)
@@ -53,6 +81,15 @@ class PasoImagenes(Paso):
             esc = guion.escenas[i - 1]
             h = huella_escena(esc.prompt, guion.estilo, c.modelo, c.proveedor)
             previas = ficheros(ctx.carpeta, f"img_{clave}.*")
+            origen = ctx.meta.origen.get(f"imagen:{i}", "generado")
+            if origen != "generado":  # manual/fijada: nunca se regenera ni se sobrescribe
+                if not previas:
+                    raise ConfigError(
+                        f"imagen:{i} es {origen} pero falta img_{clave}.*: usa `reel soltar imagen:{i}` "
+                        f"para volver a generarla o `reel usar imagen:{i} <archivo>`"
+                    )
+                ctx.log.info("imagen %s: %s, no se regenera", clave, origen)
+                return Coste()
             if previas and ctx.meta.imagenes.get(clave) == h:
                 ctx.log.info("imagen %s: saltada (huella igual)", clave)
                 return Coste()

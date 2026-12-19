@@ -67,6 +67,7 @@ class SubtitulosCfg(_Seccion):
     escala_activa: float = 1.12
     margen_v: int = 620
     mayusculas: bool = True
+    umbral_coincidencia: float = 0.8  # voz manual: similitud minima con el guion para corregir
 
 
 class ImagenesCfg(_Seccion):
@@ -89,6 +90,12 @@ class MontajeCfg(_Seccion):
     crf: int = 20
     lufs: float = -14.0
     cola_s: float = 0.5  # silencio final tras la voz
+    vol_musica: float = 0.12
+
+
+class CliCfg(_Seccion):
+    abrir_al_terminar: bool = True
+    confirmar_si_coste_usd: float = 0.20
 
 
 class PreciosCfg(_Seccion):
@@ -112,6 +119,7 @@ class Config(BaseSettings):
     imagenes: ImagenesCfg = ImagenesCfg()
     montaje: MontajeCfg = MontajeCfg()
     precios: PreciosCfg = PreciosCfg()
+    cli: CliCfg = CliCfg()
 
 
 class Secretos(BaseSettings):

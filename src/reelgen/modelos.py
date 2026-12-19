@@ -1,6 +1,6 @@
 """Modelos pydantic del dominio y validacion de las reglas del guion."""
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -46,6 +46,9 @@ class Meta(BaseModel):
 
     pasos: dict[str, PasoMeta] = {}
     imagenes: dict[str, str] = {}  # escena ("01") -> huella de esa imagen
+    origen: dict[
+        str, Literal["generado", "manual", "fijado"]
+    ] = {}  # pieza -> origen; ausente = generado
     prompt_guion: str = ""  # hash del prompt usado, para comparar versiones
     coste_total_usd: float = 0.0
 

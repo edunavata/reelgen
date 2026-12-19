@@ -115,9 +115,16 @@ def corregir_con_guion(whisper: list[Palabra], texto: str) -> list[Palabra]:
     return out
 
 
+def coincidencia(whisper: list[Palabra], texto: str) -> float:
+    """Similitud (0-1) entre lo que dice el audio y el guion, sobre palabras normalizadas."""
+    a = [n for p in whisper if (n := _norm(p.w))]
+    b = [n for w in texto.split() if (n := _norm(w))]
+    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() if a and b else 0.0
+
+
 class PasoSubtitulos(Paso):
     nombre = "subtitulos"
-    version = 2
+    version = 3
     entradas = ("voz.mp3", "guion.json")
     salidas = ("palabras.json", "subs.ass")
 
@@ -125,7 +132,11 @@ class PasoSubtitulos(Paso):
         return ctx.cfg.subtitulos.proveedor
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
-        return {"voz": hash_artefacto(ctx.carpeta, "voz.mp3"), "texto": ctx.guion().texto}
+        return {
+            "voz": hash_artefacto(ctx.carpeta, "voz.mp3"),
+            "texto": ctx.guion().texto,
+            "voz_manual": ctx.meta.origen.get("voz") == "manual",
+        }
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         return {
@@ -138,12 +149,22 @@ class PasoSubtitulos(Paso):
         guion = ctx.guion()
         tr: Transcriber = ctx.proveedor("transcribe", c.proveedor)
         res = tr.transcribir(ctx.ruta("voz.mp3"), c.idioma, pista=guion.texto)
-        palabras = corregir_con_guion(res.palabras, guion.texto)
+        palabras = res.palabras
+        if ctx.meta.origen.get("voz") == "manual":
+            r = coincidencia(res.palabras, guion.texto)
+            if r < c.umbral_coincidencia:
+                ctx.log.warning(
+                    "la voz manual no coincide con el guion (similitud %.0f%%): se desactiva la "
+                    "correccion ortografica y los subtitulos usan el texto de Whisper",
+                    r * 100,
+                )
+            else:
+                palabras = corregir_con_guion(res.palabras, guion.texto)
+        else:
+            palabras = corregir_con_guion(res.palabras, guion.texto)
         if not palabras:
             raise ProviderError("El transcriptor no devolvio palabras")
-        ctx.log.info(
-            "subtitulos: %d palabras de Whisper -> %d del guion", len(res.palabras), len(palabras)
-        )
+        ctx.log.info("subtitulos: %d palabras (Whisper: %d)", len(palabras), len(res.palabras))
         escribir_atomico(
             ctx.ruta("palabras.json"),
             json.dumps([p.model_dump() for p in palabras], ensure_ascii=False, indent=1),

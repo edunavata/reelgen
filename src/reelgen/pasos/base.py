@@ -61,6 +61,7 @@ class Paso:
     version: ClassVar[int]
     entradas: ClassVar[tuple[str, ...]]
     salidas: ClassVar[tuple[str, ...]]
+    pieza: ClassVar[str | None] = None  # pieza con origen (guion, voz); None si es un paso derivado
 
     def proveedor(self, ctx: Contexto) -> str:
         return ""
@@ -79,6 +80,10 @@ class Paso:
 
     def salida_valida(self, ctx: Contexto) -> bool:
         return all(existe(ctx.carpeta, s) for s in self.salidas)
+
+    def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
+        """USD aproximados de ejecutarlo. `incierto`: el guion aun no existe y se estima."""
+        return 0.0
 
     def run(self, ctx: Contexto) -> Coste:
         raise NotImplementedError

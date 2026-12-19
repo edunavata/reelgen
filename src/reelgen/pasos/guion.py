@@ -43,6 +43,7 @@ def parsear(texto: str) -> Guion:
 
 class PasoGuion(Paso):
     nombre = "guion"
+    pieza = "guion"
     version = 3
     entradas = ("idea.txt", "ajuste_guion.txt")  # el ajuste lo escribe la voz si no cabe
     salidas = ("guion.json",)
@@ -57,6 +58,9 @@ class PasoGuion(Paso):
             "modelo": g.modelo_openrouter if g.proveedor == "openrouter" else g.modelo,
             "prompt": sha(render_prompt(ctx)),
         }
+
+    def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
+        return 0.02 if ctx.cfg.guion.proveedor == "openrouter" else 0.0  # claude: suscripcion
 
     def salida_valida(self, ctx: Contexto) -> bool:
         try:

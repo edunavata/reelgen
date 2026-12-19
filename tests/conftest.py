@@ -1,5 +1,6 @@
 import pytest
 
+from reelgen import providers
 from reelgen.config import Config, Secretos
 
 
@@ -14,6 +15,13 @@ def _sin_env_reelgen(monkeypatch: pytest.MonkeyPatch) -> None:
     for k in list(os.environ):
         if k.startswith("REELGEN_"):
             monkeypatch.delenv(k)
+
+
+@pytest.fixture(autouse=True)
+def _solo_proveedores_falsos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Red de seguridad: un test no puede gastar dinero ni llamar a APIs/GPU por accidente."""
+    falsos = {k: v for k, v in providers.REGISTRO.items() if k[1] == "fake"}
+    monkeypatch.setattr(providers, "REGISTRO", falsos)
 
 
 @pytest.fixture
