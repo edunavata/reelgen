@@ -1,0 +1,61 @@
+"""Imagenes verticales con un modelo de imagen de OpenRouter (portado de legacy/imagenes.py)."""
+
+import base64
+import binascii
+from pathlib import Path
+from typing import Any
+
+from ...artefactos import escribir_atomico
+from ...config import Config, Secretos
+from ...costes import Coste
+from ...errores import ProviderError
+from ...http import Http
+from ..base import Imagen
+
+URL = "https://openrouter.ai/api/v1/chat/completions"
+INTENTOS_SIN_IMAGEN = 3  # el modelo a veces contesta solo texto: se vuelve a pedir
+
+
+def extraer_imagen(resp: dict[str, Any]) -> tuple[bytes, str]:
+    """(bytes, extension) de la respuesta de chat completions con `images`."""
+    imagenes = (resp.get("choices") or [{}])[0].get("message", {}).get("images") or []
+    if not imagenes:
+        raise ProviderError(f"El modelo no devolvio imagen. Respuesta: {str(resp)[:300]}")
+    cabecera, _, b64 = imagenes[0]["image_url"]["url"].partition(",")  # data:image/png;base64,...
+    try:
+        datos = base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError) as e:
+        raise ProviderError("La imagen devuelta no es base64 valido") from e
+    return datos, "jpg" if "jpeg" in cabecera else "png"
+
+
+class OpenRouterImages:
+    nombre = "openrouter"
+
+    def __init__(self, *, cfg: Config, secretos: Secretos, http: Http, **_: Any) -> None:
+        self.cfg, self.secretos, self.http = cfg, secretos, http
+
+    def generar(self, prompt: str, destino: Path) -> Imagen:
+        clave = self.secretos.exigir("OPENROUTER_API_KEY")
+        c = self.cfg.imagenes
+        cuerpo = {
+            "model": c.modelo,
+            "messages": [{"role": "user", "content": f"Generate an image: {prompt}"}],
+            "modalities": ["image", "text"],
+            "image_config": {"aspect_ratio": c.aspect_ratio},
+        }
+        for intento in range(INTENTOS_SIN_IMAGEN):
+            r = self.http.post(URL, headers={"Authorization": f"Bearer {clave}"}, json=cuerpo)
+            try:
+                datos, ext = extraer_imagen(r.json())
+                break
+            except (ProviderError, ValueError, KeyError, TypeError) as e:
+                if intento == INTENTOS_SIN_IMAGEN - 1:
+                    if isinstance(e, ProviderError):
+                        raise
+                    raise ProviderError(
+                        f"Respuesta inesperada de OpenRouter: {r.text[:300]}"
+                    ) from e
+        ruta = destino.with_suffix(f".{ext}")
+        escribir_atomico(ruta, datos)
+        return Imagen(ruta=ruta, coste=Coste(usd=self.cfg.precios.imagen_usd, detalle=c.modelo))

@@ -1,10 +1,11 @@
 """Paso 4: guion -> img_NN.* (una por escena, en paralelo, con huella por escena)."""
 
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
 from ..artefactos import ficheros, sha_json
 from ..costes import Coste
+from ..errores import ProviderError
 from ..modelos import Guion
 from ..providers.base import ImageProvider
 from .base import Contexto, Paso
@@ -64,6 +65,23 @@ class PasoImagenes(Paso):
                 ctx.guardar_meta()
             return img.coste
 
+        def con_contexto(i: int) -> Coste:
+            try:
+                return una(i)
+            except ProviderError as e:
+                raise ProviderError(
+                    f"Imagen de la escena {i} ({guion.escenas[i - 1].prompt[:50]}...): {e}. "
+                    "Las ya generadas se conservan: vuelve a lanzar para reanudar"
+                ) from e
+
+        total = 0.0
         with ThreadPoolExecutor(max_workers=c.paralelo, thread_name_prefix="img") as ex:
-            costes = list(ex.map(una, range(1, len(guion.escenas) + 1)))
-        return Coste(usd=sum(x.usd for x in costes))
+            futuros = [ex.submit(con_contexto, i) for i in range(1, len(guion.escenas) + 1)]
+            try:
+                for f in as_completed(futuros):
+                    total += f.result().usd
+            except BaseException:
+                for f in futuros:  # no se lanzan mas peticiones de pago tras el primer fallo
+                    f.cancel()
+                raise
+        return Coste(usd=total)
