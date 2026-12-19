@@ -1,0 +1,7 @@
+# Valores por defecto del usuario. Las claves NO van aqui: usa .env.
+# Precedencia: defecto en codigo < este fichero < formatos/<formato>.toml
+#   < videos/<carpeta>/config.toml < variables REELGEN_SECCION__CLAVE < flags de la CLI.
+# `reel config` muestra el valor final y de que capa viene.
+
+[voz]
+# voice_id = "..."
