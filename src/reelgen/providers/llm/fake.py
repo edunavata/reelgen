@@ -9,44 +9,53 @@ ESCENAS = [
     (
         "¿Sabías que el pulpo tiene tres corazones?",
         "extreme close-up of an octopus eye staring at the camera",
+        ["corazones"],
     ),
     (
         "Dos bombean sangre solo a las branquias.",
         "octopus breathing on a rocky reef, soft light rays",
+        ["branquias"],
     ),
     (
         "El tercero la envía al resto del cuerpo.",
         "octopus mantle seen from the side, translucent skin",
+        ["tercero"],
     ),
     (
         "Y esa sangre no es roja, es azul.",
         "swirling deep blue liquid in dark water, bioluminescent glow",
+        ["azul"],
     ),
     (
         "Porque usa cobre, no hierro, para llevar el oxígeno.",
         "octopus skin with blue iridescent texture, macro",
+        ["cobre"],
     ),
     (
-        "Cuando nada, el corazón principal deja de latir.",
+        "Pero espera, que esto no es lo más raro.",
         "octopus swimming in open blue water, tentacles trailing",
+        ["espera", "raro"],
     ),
     (
-        "Por eso nadar le agota y prefiere arrastrarse.",
-        "octopus crawling slowly over the sandy sea floor",
-    ),
-    (
-        "Pero lo más loco está en sus brazos.",
+        "Dos tercios de sus neuronas están en los brazos.",
         "close-up of octopus arm with suckers curling around a shell",
-    ),
-    (
-        "Dos tercios de sus neuronas están ahí, no en la cabeza.",
-        "octopus arms exploring rocks in different directions",
+        ["neuronas"],
     ),
     (
         "Cada brazo puede tocar, saborear y decidir casi solo.",
-        "octopus seen from above spreading its eight arms",
+        "octopus arms exploring rocks in different directions",
+        ["brazo"],
     ),
-    ("Así que sí, el pulpo tiene tres corazones.", "octopus eye staring at the camera, mysterious"),
+    (
+        "Cuando nada, el corazón principal deja de latir.",
+        "octopus crawling slowly over the sandy sea floor",
+        ["nada"],
+    ),
+    (
+        "Así que sí, el pulpo tiene tres corazones.",
+        "octopus eye staring at the camera, mysterious",
+        ["corazones"],
+    ),
 ]
 ESTILO = (
     "photorealistic underwater wildlife photo, dramatic cinematic lighting, deep blue ocean, "
@@ -63,9 +72,11 @@ class FakeLLM:
     def completar(self, sistema: str, usuario: str) -> Completado:
         guion = {
             "titulo": usuario.strip()[:60] or "Guion de prueba",
+            "titular": "TRES CORAZONES",
             "gancho": ESCENAS[0][0],
+            "reenganche": 6,
             "estilo": ESTILO,
-            "escenas": [{"texto": t, "prompt": p} for t, p in ESCENAS],
+            "escenas": [{"texto": t, "prompt": p, "enfasis": e} for t, p, e in ESCENAS],
             "descripcion": "Guion de prueba (dry-run).",
             "hashtags": ["#curiosidades"],
         }

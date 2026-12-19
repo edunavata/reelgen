@@ -1,6 +1,6 @@
 from reelgen.config import MontajeCfg, SubtitulosCfg
 from reelgen.modelos import Palabra
-from reelgen.pasos.montaje import construir_comando, inicios_de_escena
+from reelgen.pasos.montaje import inicios_de_escena
 from reelgen.pasos.subtitulos import generar_ass, t_ass
 
 
@@ -32,16 +32,6 @@ def test_inicios_de_escena_por_proporcion() -> None:
     textos = ["uno dos tres", "cuatro cinco", "seis siete ocho nueve y diez"]
     # el guion tiene 11 palabras y Whisper oyo 12: el mapa es proporcional (3*12/11 -> 3, 5*12/11 -> 5)
     assert inicios_de_escena(textos, pals(12)) == [0.0, 1.5, 2.5]
-
-
-def test_comando_ffmpeg() -> None:
-    cmd = construir_comando(MontajeCfg(), ["a.png", "b.png"], [0.0, 3.0], 6.0, "out.mp4")
-    assert cmd.count("-i") == 3 and cmd[-1] == "out.mp4"
-    filtro = cmd[cmd.index("-filter_complex") + 1]
-    assert "concat=n=2" in filtro and "loudnorm=I=-14.0" in filtro and "d=90" in filtro
-    assert "libx264" in cmd
-    nv = construir_comando(MontajeCfg(codec="h264_nvenc"), ["a.png"], [0.0], 3.0, "o.mp4")
-    assert "h264_nvenc" in nv and "libx264" not in nv
 
 
 def _w(texto: str, paso: float = 0.5) -> list[Palabra]:

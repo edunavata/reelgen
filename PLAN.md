@@ -1,15 +1,17 @@
 # Plan reelgen v2 (SPEC con arquitectura): 7 fases, un commit por fase
 
+**ESTADO: COMPLETADO.** Fases 1-5 como estaban; 6 y 7 absorbidas en las iteraciones de UX y "mas adictivos": division de escenas en planos (`plano_max_s`), musica con ducking y fundidos, efectos de sonido, preset `top5`, `--hasta`/`reanudar`/`rehacer`, `reel lista`, tests (pytest + marcados integration) y README completo. Un reel real generado de punta a punta.
+
 Paro al final de cada fase para que pruebes. No toco nada hasta tu OK.
 
 ## Fases
-1. Base: pyproject (uv, cu128), ruff, mypy estricto, pre-commit, config por capas (pydantic-settings), modelos, Protocols + registro, pipeline con huellas, CLI typer, `--dry-run` completo con fakes y montaje real portado de legacy. Incluye `errores.py`, `http.py` (httpx), `log.py` (rich), `costes.py`, `reel config`, `--formato` con un preset `curiosidad.toml`. CI en GitHub Actions.
-2. Guion: `llm/claude_cli.py` y `llm/openrouter.py`, plantilla Jinja2 con reglas inyectadas desde config, hash del prompt en meta, validación + 2 reintentos con errores concretos. Pruebo con 3 ideas.
-3. Voz: `tts/elevenlabs.py`, ffprobe, `atempo` hasta 1,15x, interfaz lista para timestamps.
-4. `transcribe/whisper.py` (turbo, CUDA), `palabras.json`, `subs.ass`, corrección con `difflib`.
-5. `images/openrouter.py`: 4 en paralelo, huella por escena, backoff en 429/5xx.
-6. Montaje: división de escenas >3,5 s, música, nvenc, `--revisar`, `--reanudar`, `--rehacer`, presets `top5` e `historia`.
-7. Tests pytest + integration marcados, README, un vídeo real.
+1. [x] Base: pyproject (uv, cu128), ruff, mypy estricto, pre-commit, config por capas (pydantic-settings), modelos, Protocols + registro, pipeline con huellas, CLI typer, `--dry-run` completo con fakes y montaje real portado de legacy. Incluye `errores.py`, `http.py` (httpx), `log.py` (rich), `costes.py`, `reel config`, `--formato` con un preset `curiosidad.toml`. CI en GitHub Actions.
+2. [x] Guion: `llm/claude_cli.py` y `llm/openrouter.py`, plantilla Jinja2 con reglas inyectadas desde config, hash del prompt en meta, validación + 2 reintentos con errores concretos. Pruebo con 3 ideas.
+3. [x] Voz: `tts/elevenlabs.py`, ffprobe, `atempo` hasta 1,15x, interfaz lista para timestamps.
+4. [x] `transcribe/whisper.py` (turbo, CUDA), `palabras.json`, `subs.ass`, corrección con `difflib`.
+5. [x] `images/openrouter.py`: 4 en paralelo, huella por escena, backoff en 429/5xx.
+6. [x] Montaje: división de escenas >3,5 s, música, nvenc, `--revisar`, `--reanudar`, `--rehacer`, presets `top5` e `historia`.
+7. [x] Tests pytest + integration marcados, README, un vídeo real.
 
 ## Decisiones propias
 - La fase 1 es la grande: aquí invierto el tiempo, como pide la spec.

@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 class Escena(BaseModel):
     texto: str = Field(min_length=1)
     prompt: str = Field(min_length=1)
+    enfasis: list[str] = []  # 1-2 palabras clave, literalmente en `texto`
 
 
 class Guion(BaseModel):
@@ -21,6 +22,8 @@ class Guion(BaseModel):
     descripcion: str | None = None
     hashtags: list[str] = []
     aviso: str | None = None
+    titular: str = ""  # 2-5 palabras para la pantalla durante el gancho
+    reenganche: int = 0  # escena (desde 1) hacia la mitad con el re-enganche
 
     @property
     def texto(self) -> str:
@@ -31,6 +34,7 @@ class Palabra(BaseModel):
     w: str
     ini: float
     fin: float
+    enfasis: bool = False
 
 
 class PasoMeta(BaseModel):
@@ -57,19 +61,38 @@ def palabras(texto: str) -> int:
     return len(texto.split())
 
 
-def errores_de_guion(g: Guion, r: "GuionCfg") -> list[str]:
+def token(w: str) -> str:
+    """Palabra sin puntuacion y en minusculas (conserva las tildes)."""
+    return "".join(c for c in w.lower() if c.isalnum())
+
+
+def rango_reenganche(n_escenas: int) -> tuple[int, int]:
+    """Escenas (desde 1) que cuentan como 'hacia la mitad': entre el 30 % y el 70 % del reel."""
+    validas = [i for i in range(1, n_escenas + 1) if 0.3 <= (i - 1) / n_escenas <= 0.7]
+    return validas[0], validas[-1]
+
+
+def errores_de_guion(g: Guion, r: "GuionCfg", wps: float | None = None) -> list[str]:
     """Reglas del guion. Los mensajes se devuelven tal cual al LLM en los reintentos."""
     e: list[str] = []
+    lo, hi = r.limites_palabras(wps)
     total = palabras(g.texto)
-    if not r.palabras_min <= total <= r.palabras_max:
-        e.append(
-            f"tienes {total} palabras en total, debe haber entre {r.palabras_min} y {r.palabras_max}"
-        )
+    if not lo <= total <= hi:
+        e.append(f"tienes {total} palabras en total, debe haber entre {lo} y {hi}")
     n = len(g.escenas)
     if not r.escenas_min <= n <= r.escenas_max:
         e.append(f"tienes {n} escenas, debe haber entre {r.escenas_min} y {r.escenas_max}")
     if g.gancho.strip() != g.escenas[0].texto.strip():
         e.append("el gancho debe ser identico a escenas[0].texto")
+    if not 2 <= palabras(g.titular) <= 5:
+        e.append(f"el titular tiene {palabras(g.titular)} palabras, debe tener entre 2 y 5")
+    if n >= 3:
+        a, b = rango_reenganche(n)
+        if not a <= g.reenganche <= b:
+            e.append(
+                f"reenganche es {g.reenganche}: debe ser el numero (desde 1) de una escena hacia la "
+                f'mitad, entre la {a} y la {b}, con un re-enganche ("pero espera...")'
+            )
     for i, esc in enumerate(g.escenas):
         n_pal = palabras(esc.texto)
         if i == 0:
@@ -82,4 +105,14 @@ def errores_de_guion(g: Guion, r: "GuionCfg") -> list[str]:
                 f"la escena {i + 1} tiene {n_pal} palabras, debe tener entre "
                 f"{r.palabras_escena_min} y {r.palabras_escena_max}"
             )
+        if not 1 <= len(esc.enfasis) <= 2:
+            e.append(
+                f"la escena {i + 1} tiene {len(esc.enfasis)} palabras de enfasis, debe tener 1 o 2"
+            )
+        en_texto = {token(w) for w in esc.texto.split()}
+        for p in esc.enfasis:
+            if len(p.split()) != 1 or token(p) not in en_texto:
+                e.append(
+                    f"el enfasis '{p}' de la escena {i + 1} debe ser UNA palabra que aparezca literalmente en su texto"
+                )
     return e

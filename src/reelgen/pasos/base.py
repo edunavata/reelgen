@@ -24,6 +24,7 @@ class Contexto:
     costes: Acumulador = field(default_factory=Acumulador)
     http: Http = field(default_factory=Http)
     interactivo: bool = False
+    coste_previo: float = 0.0  # lo gastado en ejecuciones anteriores de este video
     lock: threading.RLock = field(default_factory=threading.RLock)
     _proveedores: dict[tuple[str, str], Any] = field(default_factory=dict)
 
@@ -45,7 +46,7 @@ class Contexto:
 
     def guardar_meta(self) -> None:
         with self.lock:
-            self.meta.coste_total_usd = round(self.costes.total, 4)
+            self.meta.coste_total_usd = round(self.coste_previo + self.costes.total, 4)
             escribir_atomico(self.ruta("meta.json"), self.meta.model_dump_json(indent=2))
 
 

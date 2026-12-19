@@ -3,12 +3,14 @@
 import json
 import logging
 import re
+from pathlib import Path
 from typing import Any
 
 import jinja2
 import pydantic
 from rich.prompt import Confirm
 
+from .. import ritmo
 from ..artefactos import escribir_atomico, sha
 from ..config import GuionCfg, raiz
 from ..costes import Coste
@@ -18,16 +20,36 @@ from ..providers.base import LLMProvider
 from .base import Contexto, Paso
 
 
-def render_prompt(ctx: Contexto) -> str:
-    """Plantilla de prompts/ con las reglas numericas inyectadas desde la config."""
+def clave_ritmo(ctx: Contexto) -> str:
+    if ctx.meta.origen.get("voz") == "manual":
+        return ritmo.clave_manual(ctx.carpeta)
+    return ritmo.clave_voz(ctx.cfg, ctx.secretos)
+
+
+def wps_de(ctx: Contexto) -> float:
+    """Palabras/s de la voz: la medida si existe; si no, el valor por defecto de la config."""
+    return ritmo.consultar(clave_ritmo(ctx)) or ctx.cfg.guion.palabras_por_segundo
+
+
+def _plantilla(ctx: Contexto) -> tuple[Path, str]:
     ruta = raiz() / "prompts" / ctx.cfg.guion.prompt
     if not ruta.exists():
         raise ConfigError(f"No existe el prompt {ruta}")
+    return ruta, ruta.read_text(encoding="utf-8")
+
+
+def render_prompt(ctx: Contexto) -> str:
+    """Plantilla de prompts/ con las reglas numericas inyectadas desde la config y el ritmo medido."""
+    _, texto = _plantilla(ctx)
     env = jinja2.Environment(undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
-    g = ctx.cfg.guion
-    return env.from_string(ruta.read_text(encoding="utf-8")).render(
-        **g.model_dump(), palabras_objetivo=round(g.duracion_objetivo_s * g.palabras_por_segundo)
-    )
+    g, wps = ctx.cfg.guion, wps_de(ctx)
+    lo, hi = g.limites_palabras(wps)
+    datos = g.model_dump() | {
+        "palabras_min": lo,
+        "palabras_max": hi,
+        "palabras_objetivo": (lo + hi) // 2,
+    }
+    return env.from_string(texto).render(**datos, ritmo=round(wps, 2))
 
 
 def parsear(texto: str) -> Guion:
@@ -44,7 +66,7 @@ def parsear(texto: str) -> Guion:
 class PasoGuion(Paso):
     nombre = "guion"
     pieza = "guion"
-    version = 3
+    version = 4
     entradas = ("idea.txt", "ajuste_guion.txt")  # el ajuste lo escribe la voz si no cabe
     salidas = ("guion.json",)
 
@@ -56,7 +78,9 @@ class PasoGuion(Paso):
         return {
             "proveedor": g.proveedor,
             "modelo": g.modelo_openrouter if g.proveedor == "openrouter" else g.modelo,
-            "prompt": sha(render_prompt(ctx)),
+            # plantilla + reglas, no el texto renderizado: el ritmo medido cambia con el tiempo y no
+            # debe invalidar guiones ya hechos (solo afecta a los nuevos)
+            "prompt": sha(_plantilla(ctx)[1] + json.dumps(g.model_dump(), sort_keys=True)),
         }
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
@@ -77,7 +101,7 @@ class PasoGuion(Paso):
         sistema = render_prompt(ctx)
         ctx.meta.prompt_guion = sha(sistema)[:12]
         llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)
-        guion, coste = pedir_guion(llm, sistema, idea, ctx.cfg.guion, ctx.log)
+        guion, coste = pedir_guion(llm, sistema, idea, ctx.cfg.guion, ctx.log, wps_de(ctx))
         if guion.aviso and not confirmar_aviso(ctx, guion.aviso):
             raise ValidationError(
                 f"El LLM avisa de que la idea no da para datos verificables: {guion.aviso}. "
@@ -96,7 +120,12 @@ def mensaje_de_correccion(idea: str, anterior: str, errores: list[str]) -> str:
 
 
 def pedir_guion(
-    llm: LLMProvider, sistema: str, idea: str, cfg: GuionCfg, log: logging.Logger
+    llm: LLMProvider,
+    sistema: str,
+    idea: str,
+    cfg: GuionCfg,
+    log: logging.Logger,
+    wps: float | None = None,
 ) -> tuple[Guion, Coste]:
     """Pide el guion y reintenta (hasta `reintentos` veces) pasando al LLM los errores concretos."""
     usuario, total = idea, 0.0
@@ -106,7 +135,7 @@ def pedir_guion(
         total += res.coste.usd
         try:
             guion = parsear(res.texto)
-            errores = errores_de_guion(guion, cfg)
+            errores = errores_de_guion(guion, cfg, wps)
         except ValidationError as e:
             guion, errores = None, [str(e)]
         if not errores:

@@ -1,0 +1,8 @@
+# Preset "top5": cuenta atras del 5 al 1, el 1 mas sorprendente.
+[guion]
+prompt = "top5.md"
+estilo_visual = "vivid editorial photo, bold colors, strong subject, high contrast"
+duracion_min_s = 25
+duracion_max_s = 30
+escenas_min = 10
+escenas_max = 12

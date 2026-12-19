@@ -142,7 +142,7 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
     ctx = pipeline.contexto(carpeta, res.cfg, Secretos(), interactivo=False, verboso=False)
     assert set(pipeline.ejecutar(ctx).values()) == {"hecho"}
     assert (carpeta / "reel.mp4").stat().st_size > 10_000
-    assert len(list(carpeta.glob("img_*.png"))) == 11
+    assert len(list(carpeta.glob("img_*.png"))) == 10
     assert 'proveedor = "fake"' in (carpeta / "config.toml").read_text()
     meta = json.loads((carpeta / "meta.json").read_text())
     assert set(meta["pasos"]) == {"guion", "voz", "subtitulos", "imagenes", "montaje"}

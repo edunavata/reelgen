@@ -9,7 +9,8 @@ from ..artefactos import escribir_atomico, hash_artefacto
 from ..config import MontajeCfg, SubtitulosCfg
 from ..costes import Coste
 from ..errores import ProviderError
-from ..modelos import Palabra
+from ..ffmpeg import duracion
+from ..modelos import Escena, Palabra, token
 from ..providers.base import Transcriber
 from .base import Contexto, Paso
 
@@ -21,8 +22,27 @@ def t_ass(seg: float) -> str:
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def generar_ass(palabras: list[Palabra], cfg: SubtitulosCfg, mon: MontajeCfg) -> str:
-    """Grupos de N palabras; la activa en amarillo y algo mas grande (formato de legacy)."""
+def ass_color(rgb: str) -> str:
+    """RGB hex ("FF8C00") -> color ASS (&HBBGGRR&)."""
+    rgb = rgb.lstrip("#")
+    return f"&H{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}&"
+
+
+def _escala(pct: float) -> str:
+    n = round(pct * 100)
+    return rf"\fscx{n}\fscy{n}"
+
+
+def generar_ass(
+    palabras: list[Palabra],
+    cfg: SubtitulosCfg,
+    mon: MontajeCfg,
+    titular: str = "",
+    total: float = 0.0,
+) -> str:
+    """Subtitulos de grupos de N palabras: la que suena en amarillo y algo mas grande; las de
+    enfasis, en otro color y mas grandes al sonar. Opcional: titular al inicio y barra de progreso.
+    """
     cab = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {mon.ancho}
@@ -32,12 +52,13 @@ WrapStyle: 0
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Reel,{cfg.fuente},{cfg.tamano},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,60,60,{cfg.margen_v},1
+Style: Titular,{cfg.fuente},{round(cfg.tamano * 1.7)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,10,4,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+    activo, enfasis = ass_color(cfg.color_activo), ass_color(cfg.color_enfasis)
     n = cfg.palabras_por_grupo
-    esc = round(cfg.escala_activa * 100)
     grupos = [palabras[i : i + n] for i in range(0, len(palabras), n)]
     lineas = []
     for gi, grupo in enumerate(grupos):
@@ -47,17 +68,62 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             partes = []
             for j, x in enumerate(grupo):
                 t = x.w.upper() if cfg.mayusculas else x.w
-                if j == k:
+                sonando = j == k
+                if x.enfasis:
+                    escala = _escala(cfg.escala_enfasis if sonando else 1.0)
                     partes.append(
-                        r"{\c&H00FFFF&\fscx" + f"{esc}" + r"\fscy" + f"{esc}" + "}" + t
-                        + r"{\c&HFFFFFF&\fscx100\fscy100}"
-                    )  # fmt: skip
+                        "{\\c" + enfasis + escala + "}" + t + "{\\c&HFFFFFF&\\fscx100\\fscy100}"
+                    )
+                elif sonando:  # palabra que suena: amarilla y un poco mas grande
+                    partes.append(
+                        "{\\c"
+                        + activo
+                        + _escala(cfg.escala_activa)
+                        + "}"
+                        + t
+                        + "{\\c&HFFFFFF&\\fscx100\\fscy100}"
+                    )
                 else:
                     partes.append(t)
             lineas.append(
                 f"Dialogue: 0,{t_ass(w.ini)},{t_ass(fin)},Reel,,0,0,0,,{' '.join(partes)}"
             )
+    if titular and mon.titular:
+        txt = titular.upper() if cfg.mayusculas else titular
+        anim = r"\fad(0,250)\fscx40\fscy40\t(0,220,\fscx100\fscy100)"
+        pos = rf"\an5\pos({mon.ancho // 2},{round(mon.alto * 0.40)})"
+        lineas.append(
+            f"Dialogue: 1,{t_ass(0)},{t_ass(mon.titular_s)},Titular,,0,0,0,,{{{pos}{anim}}}{txt}"
+        )
+    if mon.barra_progreso and total > 0:
+        h, ms = mon.barra_altura, round(total * 1000)
+        # rectangulo de ancho completo que se va revelando con un \clip animado
+        clip0 = rf"\clip(0,{mon.alto - h},0,{mon.alto})"
+        clip1 = rf"\clip(0,{mon.alto - h},{mon.ancho},{mon.alto})"
+        dibujo = f"m 0 0 l {mon.ancho} 0 {mon.ancho} {h} 0 {h}"
+        etiquetas = rf"\an7\pos(0,{mon.alto - h})\bord0\shad0\1c&HFFFFFF&\1a&H40&\p1{clip0}\t(0,{ms},{clip1})"
+        lineas.append(f"Dialogue: 2,{t_ass(0)},{t_ass(total)},Reel,,0,0,0,,{{{etiquetas}}}{dibujo}")
     return cab + "\n".join(lineas) + "\n"
+
+
+def marcar_enfasis(palabras: list[Palabra], escenas: list[Escena]) -> list[Palabra]:
+    """Marca las palabras de enfasis: cada escena ocupa el tramo de palabras que le toca por
+    proporcion (exacto si el texto coincide con el guion) y ahi se busca cada palabra clave."""
+    n_guion = sum(len(e.texto.split()) for e in escenas)
+    if not palabras or not n_guion:
+        return palabras
+    marcadas = [p.model_copy(update={"enfasis": False}) for p in palabras]
+    k = 0
+    for e in escenas:
+        ini = round(k * len(palabras) / n_guion)
+        k += len(e.texto.split())
+        fin = round(k * len(palabras) / n_guion)
+        for clave in e.enfasis:
+            for idx in range(ini, min(fin, len(marcadas))):
+                if token(marcadas[idx].w) == token(clave) and not marcadas[idx].enfasis:
+                    marcadas[idx].enfasis = True
+                    break
+    return marcadas
 
 
 def _norm(w: str) -> str:
@@ -124,7 +190,7 @@ def coincidencia(whisper: list[Palabra], texto: str) -> float:
 
 class PasoSubtitulos(Paso):
     nombre = "subtitulos"
-    version = 3
+    version = 4
     entradas = ("voz.mp3", "guion.json")
     salidas = ("palabras.json", "subs.ass")
 
@@ -135,13 +201,25 @@ class PasoSubtitulos(Paso):
         return {
             "voz": hash_artefacto(ctx.carpeta, "voz.mp3"),
             "texto": ctx.guion().texto,
+            "titular": ctx.guion().titular,
+            "enfasis": [e.enfasis for e in ctx.guion().escenas],
             "voz_manual": ctx.meta.origen.get("voz") == "manual",
         }
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         return {
             "subtitulos": ctx.cfg.subtitulos.model_dump(),
-            "resolucion": [ctx.cfg.montaje.ancho, ctx.cfg.montaje.alto],
+            "montaje": ctx.cfg.montaje.model_dump(
+                include={
+                    "ancho",
+                    "alto",
+                    "cola_s",
+                    "titular",
+                    "titular_s",
+                    "barra_progreso",
+                    "barra_altura",
+                }
+            ),
         }
 
     def run(self, ctx: Contexto) -> Coste:
@@ -165,9 +243,14 @@ class PasoSubtitulos(Paso):
         if not palabras:
             raise ProviderError("El transcriptor no devolvio palabras")
         ctx.log.info("subtitulos: %d palabras (Whisper: %d)", len(palabras), len(res.palabras))
+        palabras = marcar_enfasis(palabras, guion.escenas)  # antes de guardar: el montaje las lee
         escribir_atomico(
             ctx.ruta("palabras.json"),
             json.dumps([p.model_dump() for p in palabras], ensure_ascii=False, indent=1),
         )
-        escribir_atomico(ctx.ruta("subs.ass"), generar_ass(palabras, c, ctx.cfg.montaje))
+        total = duracion(ctx.ruta("voz.mp3")) + ctx.cfg.montaje.cola_s
+        escribir_atomico(
+            ctx.ruta("subs.ass"),
+            generar_ass(palabras, c, ctx.cfg.montaje, titular=guion.titular, total=total),
+        )
         return res.coste

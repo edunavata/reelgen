@@ -1,9 +1,8 @@
-# Preset "curiosidad": dato sorprendente en ~33 s con cierre en bucle.
+# Preset "curiosidad": dato sorprendente en 25-30 s con re-enganche a mitad y cierre en bucle.
 [guion]
 prompt = "curiosidad.md"
 estilo_visual = "photorealistic documentary photo, dramatic cinematic lighting, shallow depth of field"
-duracion_objetivo_s = 32.5
-palabras_min = 85
-palabras_max = 100
+duracion_min_s = 25
+duracion_max_s = 30
 escenas_min = 9
 escenas_max = 12

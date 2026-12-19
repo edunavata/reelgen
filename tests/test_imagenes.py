@@ -110,4 +110,4 @@ def test_fallo_claro_y_reanudable(tmp_path: Path) -> None:
     ctx._proveedores[("images", "openrouter")] = buena
     PasoImagenes().run(ctx)
     assert "img_01" not in buena.llamadas and "img_02" not in buena.llamadas
-    assert len(list(tmp_path.glob("img_*.png"))) == 11
+    assert len(list(tmp_path.glob("img_*.png"))) == 10

@@ -8,3 +8,6 @@ __pycache__/
 .pytest_cache/
 *.egg-info/
 rerun.py
+assets/musica/*.mp3
+assets/sfx/*.mp3
+estado.json

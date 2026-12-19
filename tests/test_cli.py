@@ -43,7 +43,7 @@ def test_idea_dry_run_de_punta_a_punta(tmp_path: Path, monkeypatch: pytest.Monke
     assert r.exit_code == 0, r.output
     (reel,) = (tmp_path / "videos").glob("*/reel.mp4")
     assert reel.stat().st_size > 10_000
-    assert "11 escenas" in r.output and "coste" in r.output
+    assert "10 escenas" in r.output and "coste" in r.output
 
 
 def test_hasta_guion_en_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

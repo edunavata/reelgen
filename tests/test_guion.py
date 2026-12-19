@@ -53,7 +53,7 @@ def test_parsear_rechaza(basura: str) -> None:
 def test_reintenta_pasando_los_errores_concretos(cfg: Config) -> None:
     llm = Guionista(corto(), valido())
     g, coste = pedir_guion(llm, "sistema", "mi idea", cfg.guion, LOG)  # type: ignore[arg-type]
-    assert len(g.escenas) == 11 and len(llm.usuarios) == 2
+    assert len(g.escenas) == 10 and len(llm.usuarios) == 2
     assert llm.usuarios[0] == "mi idea"
     assert "tienes 4 escenas, debe haber entre 9 y 12" in llm.usuarios[1]
     assert "palabras en total" in llm.usuarios[1] and "mi idea" in llm.usuarios[1]

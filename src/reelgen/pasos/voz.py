@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from .. import ritmo
 from ..artefactos import escribir_atomico
 from ..costes import Coste
 from ..errores import ReelgenError
@@ -27,7 +28,7 @@ def plan_atempo(dur: float, maximo: float, atempo_max: float) -> tuple[float, fl
 class PasoVoz(Paso):
     nombre = "voz"
     pieza = "voz"
-    version = 2
+    version = 3
     entradas = ("guion.json",)
     salidas = ("voz.mp3",)
 
@@ -52,7 +53,7 @@ class PasoVoz(Paso):
             return 0.0
         g = ctx.cfg.guion
         caracteres = (
-            g.duracion_objetivo_s * g.palabras_por_segundo * 6.3
+            (g.duracion_min_s + g.duracion_max_s) / 2 * g.palabras_por_segundo * 6.3
             if incierto
             else len(ctx.guion().texto)
         )
@@ -64,6 +65,8 @@ class PasoVoz(Paso):
         crudo = ctx.ruta(".voz_cruda.mp3")
         res = tts.sintetizar(guion.texto, crudo)
         dur = duracion(crudo)
+        if v.proveedor != "fake":  # el ritmo medido de esta voz calibra los siguientes guiones
+            ritmo.registrar(ritmo.clave_voz(ctx.cfg, ctx.secretos), len(guion.texto.split()) / dur)
         factor, final = plan_atempo(dur, v.duracion_max_s, v.atempo_max)
         if factor > 1.0:
             ctx.log.info(

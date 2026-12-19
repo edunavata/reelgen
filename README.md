@@ -38,6 +38,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 | Comando | Que hace |
 |---|---|
+| `reel lista` | Tabla de videos: fecha, titulo, duracion, estado (completo / pendiente) y coste acumulado |
 | `reel estado [video]` | Tabla de piezas con su origen y estado, y coste estimado de lo pendiente |
 | `reel usar [video] voz\|imagen:N\|musica <archivo>` | Mete una pieza tuya (audio a mp3, imagen recortada a 9:16) |
 | `reel fijar [video] guion\|voz\|imagen:N` | Congela una pieza generada |
@@ -51,11 +52,21 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Cache:** cada paso se salta si su salida existe y su huella coincide (contenido de las entradas, config relevante y version del paso; nunca fechas). Cambiar la voz rehace voz, subtitulos y montaje, pero no guion ni imagenes; editar el prompt de la escena 5 regenera solo esa imagen.
 
-**Dinero:** antes de una accion que gasta se muestra que se rehara y el coste estimado; en terminal se pide confirmacion si supera `[cli] confirmar_si_coste_usd` (0,20 por defecto). `--si` no pregunta. `[cli] abrir_al_terminar = true` abre el video al acabar.
+**Dinero:** sin terminal (cron, scripts) y sin `--si`, si el coste estimado supera `[cli] max_coste_sin_tty_usd` (1,0) el comando aborta. Antes de una accion que gasta se muestra que se rehara y el coste estimado; en terminal se pide confirmacion si supera `[cli] confirmar_si_coste_usd` (0,20 por defecto). `--si` no pregunta. `[cli] abrir_al_terminar = true` abre el video al acabar.
 
 **Errores:** una linea en rojo y salida 1; `--debug` muestra el traceback.
 
 **Voz manual:** si su transcripcion no coincide con el guion, se avisa y para ese video los subtitulos usan el texto de Whisper (sin correccion ortografica).
+
+## Hecho para enganchar
+
+**Guion** (`prompts/curiosidad.md`, preset `top5` para cuenta atras 5 a 1): 25-30 s (`[guion] duracion_min_s/max_s`), `titular` de 2-5 palabras, 1-2 palabras de `enfasis` por escena (literales del texto, se validan) y un re-enganche obligatorio hacia la mitad (`reenganche`). Los limites de palabras salen de la duracion y del **ritmo medido** de tu voz: cada vez que se genera voz se guardan las palabras/s por `voice_id` en `estado.json` (local, fuera de git); con voz manual, por video. El paso guion usa el valor medido si existe.
+
+**Montaje** (`[montaje]`): ningun plano dura mas de `plano_max_s` (2,5; las escenas largas se parten en planos con distinto encuadre de la misma imagen); movimientos variados (zoom in/out, panoramica izq/der/arriba) sin repetir el mismo dos veces seguidas, deterministas con una semilla por video (`semilla` o derivada de la idea); golpe de zoom (`punch`, 0,15 s, +8 %) en cada palabra de enfasis; titular grande centrado ~1,5 s (`titular`); barra de progreso fina abajo (`barra_progreso`, `barra_altura`).
+
+**Subtitulos** (`[subtitulos]`): palabra que suena en `color_activo`; las de enfasis en `color_enfasis` (naranja) y `escala_enfasis` (125 %) cuando suenan.
+
+**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): una pista al azar con la semilla del video, o la tuya con `reel usar musica`; ducking real con `sidechaincompress` bajo la voz, fundido de entrada y salida. `assets/sfx/`: `whoosh_*` en cada corte, `pop_*` en cada palabra de enfasis y, si existe, `transicion_*` una vez y a poco volumen en el re-enganche de la mitad (en lugar del whoosh de ese corte). Volumenes en `vol_*`. Carpetas vacias: funciona igual, sin musica o sin efectos. Todo se activa/desactiva por config (`musica`, `ducking`, `sfx`, `punch`...) y entra en las huellas del montaje (cambiar un fichero de `assets/` rehace solo el montaje).
 
 ## Configuracion
 

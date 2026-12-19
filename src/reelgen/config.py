@@ -37,15 +37,25 @@ class GuionCfg(_Seccion):
     estilo_visual: str = ""
     reintentos: int = 2
     si_aviso: Literal["parar", "continuar"] = "parar"  # solo en modo no interactivo
-    duracion_objetivo_s: float = 32.5
-    palabras_por_segundo: float = 2.9
-    palabras_min: int = 85
-    palabras_max: int = 100
+    duracion_min_s: float = 25.0
+    duracion_max_s: float = 30.0
+    palabras_por_segundo: float = (
+        2.9  # valor por defecto; se sustituye por el ritmo medido de la voz
+    )
+    palabras_min: int | None = None  # None: duracion_min_s * ritmo
+    palabras_max: int | None = None  # None: duracion_max_s * ritmo
     escenas_min: int = 9
     escenas_max: int = 12
     palabras_escena_min: int = 5
     palabras_escena_max: int = 12
     palabras_gancho_max: int = 12
+
+    def limites_palabras(self, wps: float | None = None) -> tuple[int, int]:
+        """(min, max) de palabras narradas: los de config o, si no, duracion x ritmo de la voz."""
+        r = wps or self.palabras_por_segundo
+        lo = self.palabras_min if self.palabras_min is not None else round(self.duracion_min_s * r)
+        hi = self.palabras_max if self.palabras_max is not None else round(self.duracion_max_s * r)
+        return lo, hi
 
 
 class VozCfg(_Seccion):
@@ -67,6 +77,9 @@ class SubtitulosCfg(_Seccion):
     escala_activa: float = 1.12
     margen_v: int = 620
     mayusculas: bool = True
+    color_activo: str = "FFFF00"  # RGB hex
+    color_enfasis: str = "FF8C00"  # naranja
+    escala_enfasis: float = 1.25
     umbral_coincidencia: float = 0.8  # voz manual: similitud minima con el guion para corregir
 
 
@@ -90,12 +103,31 @@ class MontajeCfg(_Seccion):
     crf: int = 20
     lufs: float = -14.0
     cola_s: float = 0.5  # silencio final tras la voz
-    vol_musica: float = 0.12
+    plano_max_s: float = 2.5  # ningun plano dura mas: las escenas largas se dividen
+    semilla: int | None = None  # None: derivada de la idea (reproducible)
+    punch: bool = True  # golpe de zoom en las palabras de enfasis
+    punch_s: float = 0.15
+    punch_zoom: float = 0.08
+    titular: bool = True
+    titular_s: float = 1.5
+    barra_progreso: bool = True
+    barra_altura: int = 12
+    musica: bool = True  # sin musica.mp3 en el video, una aleatoria de assets/musica/
+    vol_musica: float = 0.18
+    ducking: bool = True
+    ducking_ratio: float = 4.0
+    musica_fade_in_s: float = 1.0
+    musica_fade_out_s: float = 2.0
+    sfx: bool = True  # assets/sfx/: whoosh_* en cada corte, pop_* en cada enfasis, transicion_* en el re-enganche
+    vol_whoosh: float = 0.35
+    vol_pop: float = 0.30
+    vol_transicion: float = 0.25
 
 
 class CliCfg(_Seccion):
     abrir_al_terminar: bool = True
     confirmar_si_coste_usd: float = 0.20
+    max_coste_sin_tty_usd: float = 1.0  # sin TTY y sin --si, aborta si el coste estimado lo supera
 
 
 class PreciosCfg(_Seccion):

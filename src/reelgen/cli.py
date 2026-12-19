@@ -2,6 +2,7 @@
 
 import functools
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any, ParamSpec, TypeVar
@@ -12,10 +13,13 @@ from rich.prompt import Confirm
 from rich.table import Table
 from typer.core import TyperGroup
 
-from . import acciones, piezas, pipeline
+from . import acciones, piezas, pipeline, videos
 from .config import cargar, cargar_secretos
 from .costes import formatear
 from .errores import ConfigError, ReelgenError
+from .ffmpeg import duracion
+from .modelos import Guion
+from .pasos.montaje import recursos
 
 CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "imagenes")
 
@@ -140,16 +144,58 @@ def estado(video: Video = None, debug: Debug = False) -> None:
     # primero las piezas (lo que puedes cambiar), al final lo derivado
     for p in (x for x in plan.piezas if x.origen != "derivado"):
         fila(p.pieza, p.origen, p.pendiente, p.motivo)
-    musica = ctx.ruta("musica.mp3").exists()
-    t.add_row(
-        "musica",
-        "manual" if musica else "[dim]—[/dim]",
-        "[green]al dia[/green]" if musica else "[dim]sin musica[/dim]",
-    )
+    res = recursos(ctx)
+    if ctx.ruta("musica.mp3").exists():
+        t.add_row("musica", "manual", "[green]al dia[/green]")
+    elif res.musica:
+        t.add_row("musica", "generado", f"[green]al dia[/green] (aleatoria: {res.musica.name})")
+    else:
+        t.add_row("musica", "[dim]—[/dim]", "[dim]sin musica[/dim]")
     for p in (x for x in plan.piezas if x.origen == "derivado"):
         fila(p.pieza, p.origen, p.pendiente, p.motivo)
     consola.print(t)
     consola.print(f"Coste estimado de lo pendiente: {formatear(plan.coste_usd)}")
+
+
+def _fila_lista(carpeta: Path) -> tuple[str, str, str, str, str]:
+    m = re.match(r"(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})", carpeta.name)
+    fecha = f"{m[1]} {m[2]}:{m[3]}" if m else carpeta.name[:16]
+    titulo = (carpeta / "idea.txt").read_text(encoding="utf-8").strip()
+    if (carpeta / "guion.json").exists():
+        try:
+            titulo = Guion.model_validate_json(
+                (carpeta / "guion.json").read_text(encoding="utf-8")
+            ).titulo
+        except ValueError:
+            pass
+    reel = carpeta / "reel.mp4"
+    dur = f"{duracion(reel):.1f} s" if reel.exists() else "—"
+    try:
+        ctx = acciones.contexto_ligero(carpeta)
+        pendiente = bool(pipeline.calcular_plan(ctx).pasos) or not reel.exists()
+        coste = formatear(ctx.meta.coste_total_usd)
+    except ReelgenError:
+        return fecha, titulo, dur, "[red]error[/red]", "—"
+    return (
+        fecha,
+        titulo,
+        dur,
+        "[yellow]pendiente[/yellow]" if pendiente else "[green]completo[/green]",
+        coste,
+    )
+
+
+@app.command()
+@comando
+def lista(debug: Debug = False) -> None:
+    """Tabla de videos: fecha, titulo, duracion, estado y coste acumulado (el mas reciente primero)."""
+    carpetas = videos.listar()
+    if not carpetas:
+        raise ConfigError('No hay videos todavia: crea uno con reel "idea"')
+    t = Table("fecha", "titulo", "duracion", "estado", "coste", "carpeta")
+    for c in reversed(carpetas):
+        t.add_row(*_fila_lista(c), c.name)
+    consola.print(t)
 
 
 @app.command()

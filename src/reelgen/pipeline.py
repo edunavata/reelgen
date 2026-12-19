@@ -269,6 +269,7 @@ def contexto(
         meta=meta,
         http=Http(),
         interactivo=interactivo,
+        coste_previo=meta.coste_total_usd,
     )
 
 

@@ -1,6 +1,6 @@
 import pytest
 
-from reelgen import providers
+from reelgen import providers, ritmo
 from reelgen.config import Config, Secretos
 
 
@@ -22,6 +22,14 @@ def _solo_proveedores_falsos(monkeypatch: pytest.MonkeyPatch) -> None:
     """Red de seguridad: un test no puede gastar dinero ni llamar a APIs/GPU por accidente."""
     falsos = {k: v for k, v in providers.REGISTRO.items() if k[1] == "fake"}
     monkeypatch.setattr(providers, "REGISTRO", falsos)
+
+
+@pytest.fixture(autouse=True)
+def _estado_local_aislado(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pytest.TempPathFactory
+) -> None:
+    """El ritmo medido se guarda en un estado.json temporal, nunca en el del usuario."""
+    monkeypatch.setattr(ritmo, "ruta", lambda: tmp_path / "estado_local.json")  # type: ignore[operator]
 
 
 @pytest.fixture

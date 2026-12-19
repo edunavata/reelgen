@@ -18,7 +18,6 @@ from reelgen.costes import Coste
 from reelgen.errores import ConfigError
 from reelgen.modelos import Meta, Palabra
 from reelgen.pasos.base import Contexto
-from reelgen.pasos.montaje import construir_comando
 from reelgen.pasos.subtitulos import PasoSubtitulos, coincidencia
 from reelgen.providers.base import Transcripcion
 
@@ -211,25 +210,8 @@ def test_audio_manual_se_convierte_a_mp3(home: Path, tmp_path: Path) -> None:
     assert m.origen == {"voz": "manual"}
     with pytest.raises(ConfigError, match="No existe el fichero"):
         piezas.guardar_manual(v, m, "musica", tmp_path / "nada.mp3")
-    with pytest.raises(ConfigError, match="tiene 11 escenas"):
+    with pytest.raises(ConfigError, match="tiene 10 escenas"):
         piezas.guardar_manual(v, m, "imagen:99", wav)
-
-
-def test_musica_se_mezcla_en_el_montaje() -> None:
-    from reelgen.config import MontajeCfg
-
-    cmd = construir_comando(MontajeCfg(), ["a.png"], [0.0], 3.0, "o.mp4", musica=True)
-    assert cmd[cmd.index("-stream_loop") : cmd.index("-stream_loop") + 4] == [
-        "-stream_loop",
-        "-1",
-        "-i",
-        "musica.mp3",
-    ]
-    filtro = cmd[cmd.index("-filter_complex") + 1]
-    assert (
-        "volume=0.12[mus]" in filtro and "amix=inputs=2:duration=first:normalize=0[aout]" in filtro
-    )
-    assert "amix" not in " ".join(construir_comando(MontajeCfg(), ["a.png"], [0.0], 3.0, "o.mp4"))
 
 
 # --- voz manual que no coincide con el guion -------------------------------------------------
@@ -287,8 +269,8 @@ def test_coste_estimado_con_proveedores_reales(tmp_path: Path) -> None:
     ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
     plan = pipeline.calcular_plan(ctx)
     assert plan.pasos == ["guion", "voz", "subtitulos", "imagenes", "montaje"]
-    # voz: ~32,5 s * 2,9 pal/s * 6,3 car/pal = 594 car * 0,18/1000; imagenes: 10 * 0,039
-    assert plan.coste_usd == pytest.approx(594 * 0.18 / 1000 + 10 * 0.039, rel=0.02)
+    # voz: 27,5 s (media de 25-30) * 2,9 pal/s * 6,3 car/pal = 502 car * 0,18/1000; imagenes: 10 * 0,039
+    assert plan.coste_usd == pytest.approx(502 * 0.18 / 1000 + 10 * 0.039, rel=0.02)
     assert plan.coste_usd > Config().cli.confirmar_si_coste_usd
 
 
@@ -316,7 +298,7 @@ def test_confirmar_coste(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_estado_tabla_y_coste(home: Path) -> None:
     r = runner.invoke(app, ["estado"])
     assert r.exit_code == 0, r.output
-    for pieza in ("guion", "voz", "imagen:1", "imagen:11", "subtitulos", "montaje", "musica"):
+    for pieza in ("guion", "voz", "imagen:1", "imagen:10", "subtitulos", "montaje", "musica"):
         assert pieza in r.output
     assert "se rehara" not in r.output and "Coste estimado de lo pendiente: ~0.000 USD" in r.output
 

@@ -1,5 +1,6 @@
 """Acciones de la CLI sobre un video: abrir, planificar, confirmar gasto, reensamblar y terminar."""
 
+import logging
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from .config import Config, cargar, cargar_secretos
 from .costes import formatear
 from .errores import ConfigError
 from .ffmpeg import duracion
-from .modelos import Guion
+from .modelos import Guion, Meta
 from .pasos.base import Contexto
 from .pipeline import Plan
 
@@ -32,6 +33,20 @@ def abrir_contexto(
     res = cargar(cli=cli, carpeta_video=carpeta)
     return pipeline.contexto(
         carpeta, res.cfg, cargar_secretos(), interactivo=es_tty(), verboso=verboso
+    )
+
+
+def contexto_ligero(carpeta: Path) -> Contexto:
+    """Contexto de solo lectura (sin tocar logs) para listar o calcular planes."""
+    res = cargar(carpeta_video=carpeta)
+    ruta = carpeta / "meta.json"
+    meta = Meta.model_validate_json(ruta.read_text()) if ruta.exists() else Meta()
+    return Contexto(
+        cfg=res.cfg,
+        secretos=cargar_secretos(),
+        carpeta=carpeta,
+        log=logging.getLogger("reelgen.lista"),
+        meta=meta,
     )
 
 
@@ -58,6 +73,12 @@ def reensamblar(ctx: Contexto, *, si: bool = False, hasta: str | None = None) ->
         consola.print("Todo al dia: no hay nada que rehacer.")
         return "al dia"
     mostrar_plan(plan)
+    limite = ctx.cfg.cli.max_coste_sin_tty_usd
+    if plan.coste_usd > limite and not si and not es_tty():
+        raise ConfigError(
+            f"El coste estimado ({formatear(plan.coste_usd)}) supera cli.max_coste_sin_tty_usd "
+            f"({limite:.2f}) y no hay terminal para confirmar: usa --si si es lo que quieres"
+        )
     if not confirmar_coste(plan, ctx.cfg, si=si, tty=es_tty()):
         consola.print(f"Cancelado. Retomalo cuando quieras con: reel reanudar {ctx.carpeta.name}")
         return "cancelado"

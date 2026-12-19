@@ -3,9 +3,10 @@
 import re
 from pathlib import Path
 
+from . import ritmo
 from .artefactos import ficheros
 from .errores import ConfigError
-from .ffmpeg import correr
+from .ffmpeg import correr, duracion
 from .modelos import Guion, Meta
 
 PIEZA_RE = re.compile(r"^(guion|voz|musica|imagen:(\d+))$")
@@ -95,6 +96,11 @@ def guardar_manual(
         )
     if pieza == "voz":
         convertir_audio(archivo, carpeta / "voz.mp3")
+        if (carpeta / "guion.json").exists():  # ritmo de esta voz, por video
+            gv = Guion.model_validate_json((carpeta / "guion.json").read_text(encoding="utf-8"))
+            ritmo.registrar(
+                ritmo.clave_manual(carpeta), len(gv.texto.split()) / duracion(carpeta / "voz.mp3")
+            )
     elif pieza == "musica":
         convertir_audio(archivo, carpeta / "musica.mp3")
     else:
