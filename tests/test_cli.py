@@ -1,0 +1,31 @@
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+from reelgen.cli import app
+
+runner = CliRunner()
+
+
+def test_reel_config_es_un_subcomando() -> None:
+    r = runner.invoke(app, ["config", "--dry-run"])
+    assert r.exit_code == 0, r.output
+    assert "guion.proveedor" in r.output and "fake" in r.output and "cli" in r.output
+
+
+def test_idea_sin_subcomando_va_a_generar(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
+    r = runner.invoke(app, ["una idea", "--formato", "nope"])  # falla pronto y sin tocar APIs
+    assert r.exit_code == 1 and "Formato 'nope' no existe" in r.output
+
+
+def test_error_accionable_sin_clave(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import shutil
+
+    raiz = Path(__file__).resolve().parents[1]
+    for d in ("formatos", "prompts"):
+        shutil.copytree(raiz / d, tmp_path / d)
+    monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
+    r = runner.invoke(app, ["una idea"])  # proveedores reales aun no registrados en fase 1
+    assert r.exit_code == 1 and "no registrado" in r.output

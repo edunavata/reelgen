@@ -1,0 +1,84 @@
+"""Contrato comun de los pasos y contexto de ejecucion."""
+
+import logging
+import threading
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, ClassVar
+
+from ..artefactos import escribir_atomico, existe, hash_artefacto
+from ..config import Config, Secretos
+from ..costes import Acumulador, Coste
+from ..http import Http
+from ..modelos import Guion, Meta
+from ..providers import crear
+
+
+@dataclass
+class Contexto:
+    cfg: Config
+    secretos: Secretos
+    carpeta: Path
+    log: logging.Logger
+    meta: Meta = field(default_factory=Meta)
+    costes: Acumulador = field(default_factory=Acumulador)
+    http: Http = field(default_factory=Http)
+    interactivo: bool = False
+    lock: threading.RLock = field(default_factory=threading.RLock)
+    _proveedores: dict[tuple[str, str], Any] = field(default_factory=dict)
+
+    def ruta(self, nombre: str) -> Path:
+        return self.carpeta / nombre
+
+    def proveedor(self, capacidad: str, nombre: str) -> Any:
+        """Resuelve (y cachea) el proveedor de una capacidad a partir de la config."""
+        with self.lock:
+            clave = (capacidad, nombre)
+            if clave not in self._proveedores:
+                self._proveedores[clave] = crear(
+                    capacidad, nombre, cfg=self.cfg, secretos=self.secretos, http=self.http
+                )
+            return self._proveedores[clave]
+
+    def guion(self) -> Guion:
+        return Guion.model_validate_json(self.ruta("guion.json").read_text(encoding="utf-8"))
+
+    def guardar_meta(self) -> None:
+        with self.lock:
+            self.meta.coste_total_usd = round(self.costes.total, 4)
+            escribir_atomico(self.ruta("meta.json"), self.meta.model_dump_json(indent=2))
+
+
+class Paso:
+    """Un paso del pipeline. Las dependencias salen de `entradas` y `salidas`.
+
+    Entradas y salidas son patrones glob relativos a la carpeta del video.
+    Sube `version` cuando cambies la logica del paso: invalida su cache aunque
+    las entradas no cambien.
+    """
+
+    nombre: ClassVar[str]
+    version: ClassVar[int]
+    entradas: ClassVar[tuple[str, ...]]
+    salidas: ClassVar[tuple[str, ...]]
+
+    def proveedor(self, ctx: Contexto) -> str:
+        return ""
+
+    def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
+        """Parte de la config que afecta a la salida de este paso."""
+        return {}
+
+    def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
+        """Contenido de lo que el paso lee. Por defecto, el hash de cada artefacto.
+
+        Un paso que solo usa una parte de un artefacto (la voz solo lee el texto del guion)
+        lo sobrescribe para no rehacerse por cambios que no le afectan.
+        """
+        return {e: hash_artefacto(ctx.carpeta, e) for e in self.entradas}
+
+    def salida_valida(self, ctx: Contexto) -> bool:
+        return all(existe(ctx.carpeta, s) for s in self.salidas)
+
+    def run(self, ctx: Contexto) -> Coste:
+        raise NotImplementedError
