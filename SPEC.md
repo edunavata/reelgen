@@ -194,6 +194,55 @@ reelgen/
 - Logs legibles por paso. Errores con mensaje accionable ("Falta ELEVENLABS_API_KEY en .env").
 - README: instalacion, configuracion de claves, ejemplos de uso y como cambiar la voz o el prompt del guion.
 
+## UX
+
+Prioridad: un video es el montaje de sus piezas (guion, voz, imagenes, musica). Se puede generar, sustituir o congelar cualquiera de ellas y reensamblar con fluidez.
+
+### Origen de cada pieza
+
+- Cada pieza tiene un **origen**: `generado`, `manual` (la aporta el usuario) o `fijado` (generada, pero congelada).
+- `manual` y `fijado` se tratan como **entradas**: su huella es su contenido y el pipeline no las regenera ni sobrescribe nunca, aunque cambie lo que las generaria. Los dependientes si se recalculan. Si el fichero de una pieza manual/fijada desaparece, el pipeline falla con un error accionable en vez de regenerarla en silencio.
+- Piezas: `guion`, `voz`, `imagen:N` (una por escena) y `musica`. El origen se guarda en `meta.json` del video (`origen`; ausente = `generado`).
+- Los ficheros manuales se copian dentro de la carpeta del video y se convierten con ffmpeg: audio a mp3 (`voz.mp3`, `musica.mp3`) e imagenes a PNG recortadas a 9:16 (recorte centrado, sin reescalar) si hace falta.
+- Si la voz es manual y su transcripcion no coincide con el guion (similitud menor que `subtitulos.umbral_coincidencia`), se avisa y para ese video se desactiva la correccion ortografica: los subtitulos usan el texto de Whisper.
+- La musica es opcional y solo puede ser manual: se mezcla a `montaje.vol_musica`.
+
+### Referencia al video
+
+En todos los comandos `[video]` es opcional. Por defecto, el ultimo creado. Acepta una ruta o un fragmento del slug (`cielo`). Si hay varias coincidencias, falla listando las opciones.
+
+### Comandos
+
+```bash
+reel "idea" [--hasta paso] [--formato X]   # crear
+reel estado [video]                  # pieza, origen, al dia / se rehara, y coste estimado de lo pendiente
+reel usar [video] voz <archivo>      # meter una pieza propia y reensamblar
+reel usar [video] imagen:5 <archivo>
+reel usar [video] musica <archivo>
+reel fijar [video] imagen:3 | voz | guion   # congelar una pieza generada
+reel soltar [video] <pieza>          # volver a origen generado (una pieza manual se regenerara)
+reel rehacer [video] <pieza>         # regenerar (si esta fijada o es manual, pide confirmacion)
+reel texto [video]                   # narracion lista para pegar; copia con wl-copy si existe
+reel reanudar [video]                # reejecutar con cache
+reel abrir [video]                   # xdg-open del reel.mp4
+```
+
+- `rehacer` acepta tambien un paso entero (`guion`, `voz`, `subtitulos`, `imagenes`, `montaje`). Con `imagenes` solo se regeneran las de origen `generado`.
+- Cualquier comando que cambie algo termina reensamblando; si `[cli] abrir_al_terminar = true` (por defecto) y hay terminal, abre el video.
+- Antes de una accion que gasta dinero se muestra que se rehara y el coste estimado. En TTY se pide confirmacion si supera `[cli] confirmar_si_coste_usd` (por defecto 0,20); `--si` no pregunta. Sin TTY no se pregunta.
+- Errores propios en una sola linea en rojo con salida 1; traceback solo con `--debug`.
+
+### Flujo de ejemplo
+
+```bash
+reel "por que el cielo es azul" --hasta guion
+reel texto                          # pego el texto en ElevenLabs con otra voz
+reel usar voz ~/Descargas/salva.mp3
+reel estado
+reel rehacer imagen:4               # no me gusta la 4
+reel fijar imagen:2                 # la 2 me encanta, que no se toque
+```
+
 ## Fases (un commit por fase)
 
 1. Esqueleto del repo, `pyproject`, ruff, mypy, pre-commit, config por capas, modelos pydantic, `Protocol`s y registro de proveedores, pipeline con cache por huella y CLI con `--dry-run` de punta a punta (proveedores falsos y montaje real). Esta fase es la base: tomate el tiempo de dejarla bien antes de conectar APIs.
