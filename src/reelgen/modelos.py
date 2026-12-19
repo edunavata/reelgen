@@ -50,6 +50,7 @@ class Meta(BaseModel):
 
     pasos: dict[str, PasoMeta] = {}
     imagenes: dict[str, str] = {}  # escena ("01") -> huella de esa imagen
+    profundidad: dict[str, str] = {}  # escena ("01") -> huella de su mapa de profundidad
     origen: dict[
         str, Literal["generado", "manual", "fijado"]
     ] = {}  # pieza -> origen; ausente = generado

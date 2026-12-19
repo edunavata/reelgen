@@ -115,7 +115,10 @@ def test_dry_run_elige_del_catalogo_y_lo_monta(
              "sine=frequency=200:duration=2", str(carpeta / n)],
             check=True, stdin=subprocess.DEVNULL,
         )  # fmt: skip
-    cli = {s: {"proveedor": "fake"} for s in ("guion", "voz", "subtitulos", "edicion", "imagenes")}
+    cli = {
+        s: {"proveedor": "fake"}
+        for s in ("guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad")
+    }
     cli["montaje"] = {"ancho": 270, "alto": 480}
     video = pipeline.nueva_carpeta("los pulpos tienen tres corazones", cli, base=tmp_path)
     cfg = cargar(cli=cli, carpeta_video=video).cfg

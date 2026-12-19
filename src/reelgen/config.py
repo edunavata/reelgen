@@ -108,11 +108,28 @@ class EdicionCfg(_Seccion):
     inicio_libre_s: float = 0.5  # sin efectos al principio, solo el titular
 
 
+class ProfundidadCfg(_Seccion):
+    """Mapa de profundidad por imagen (profundidad_NN.png) para el parallax."""
+
+    proveedor: str = "depth_anything"
+    modelo: str = "depth-anything/Depth-Anything-V2-Small-hf"
+
+
+class ParallaxCfg(_Seccion):
+    # desplazamiento extra del primer plano frente al fondo (fraccion del ancho); ~20 px por
+    # escena a 1080. Mas de ~0,04 estira los contornos
+    amplitud: float = 0.03
+    # radio del suavizado del mapa (fraccion del ancho): evita desgarros en los contornos
+    suavizado: float = 0.008
+    umbral_uniforme: float = 0.15  # si el mapa varia menos (p98 - p2), la escena va sin parallax
+
+
 class MontajeCfg(_Seccion):
     ancho: int = 1080
     alto: int = 1920
     fps: int = 30
     zoom: float = 0.06  # amplitud base del movimiento de camara
+    movimiento: Literal["parallax", "plano"] = "parallax"  # plano: sin mapas de profundidad
     codec: Literal["libx264", "h264_nvenc"] = "libx264"
     preset: str = "veryfast"
     preset_nvenc: str = "p4"
@@ -169,7 +186,9 @@ class Config(BaseSettings):
     subtitulos: SubtitulosCfg = SubtitulosCfg()
     imagenes: ImagenesCfg = ImagenesCfg()
     edicion: EdicionCfg = EdicionCfg()
+    profundidad: ProfundidadCfg = ProfundidadCfg()
     montaje: MontajeCfg = MontajeCfg()
+    parallax: ParallaxCfg = ParallaxCfg()
     precios: PreciosCfg = PreciosCfg()
     cli: CliCfg = CliCfg()
 

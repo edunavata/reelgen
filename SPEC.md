@@ -80,11 +80,14 @@ Si el JSON no valida o incumple las reglas de abajo, se reintenta hasta 2 veces 
 - **4 peticiones en paralelo**, reintentos con backoff ante 429/5xx, y guardado con la extension correcta (png o jpg).
 - Si una imagen falla tras los reintentos, el pipeline para con un error claro y se puede reanudar.
 
-### 5. Montaje (ffmpeg)
+### 5. Montaje (motor propio + ffmpeg)
 
 Parte de `legacy/montaje.py` (zoompan alterno, concat, subtitulos quemados, loudnorm a -14 LUFS, musica opcional) con estas mejoras:
 
-- **Escenas largas:** ningun plano dura mas de `plano_max_s` (3 s): una escena mas larga se parte en planos que continuan el mismo movimiento de camara sin saltos (mismo encuadre, el recorrido sigue donde lo dejo el plano anterior). Cambiar el zoom o el encuadre entre planos de la misma imagen se ve como un salto, no como un corte; el cambio visual dentro de una escena larga llegara con el parallax por plano (ver PLAN.md).
+- **Escenas largas:** ningun plano dura mas de `plano_max_s` (3 s): una escena mas larga se parte en planos que continuan el mismo movimiento de camara sin saltos (mismo encuadre, el recorrido sigue donde lo dejo el plano anterior). Cambiar el zoom o el encuadre entre planos de la misma imagen se ve como un salto, no como un corte.
+- **Motor de render propio** (`render.py`, OpenCV con interpolacion bilineal) en lugar de zoompan: precision subpixel, sin el temblor de ~1 px de los paneos lentos y del golpe de zoom.
+- **Parallax** (`[montaje] movimiento = "parallax"`, por defecto): un mapa de profundidad por imagen (paso `profundidad`, Depth Anything V2 small en GPU) desplaza cada pixel en proporcion a su profundidad (`[parallax] amplitud`), con sobreescalado para no ver bordes y el mapa suavizado en los contornos. Mapa casi uniforme: esa escena va con movimiento plano. `movimiento = "plano"` no calcula mapas.
+- **Clips por plano** cacheados por huella (`clips/`), con parametros identicos para concatenarlos sin recodificar; golpe de zoom, subtitulos, barra, titular y audio van en una pasada final sobre el video concatenado.
 - Musica opcional: si existe `assets/musica/*.mp3`, elige una (o la indicada con `--musica`) y la mezcla a volumen bajo.
 - Codificacion `libx264 -preset veryfast -crf 20`, con `h264_nvenc` como opcion en config.
 
@@ -94,8 +97,8 @@ Objetivo: una base comoda y extensible. Anadir un proveedor, un paso o un format
 
 ### Proveedores intercambiables (todos, no solo el LLM)
 
-- Un `Protocol` por capacidad: `LLMProvider`, `TTSProvider`, `ImageProvider`, `Transcriber`.
-- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `transcribe/whisper.py` y, para `--dry-run`, un `fake.py` en cada capacidad.
+- Un `Protocol` por capacidad: `LLMProvider`, `TTSProvider`, `ImageProvider`, `Transcriber`, `DepthEstimator`.
+- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `transcribe/whisper.py`, `depth/depth_anything.py` y, para `--dry-run`, un `fake.py` en cada capacidad.
 - Un registro sencillo (diccionario nombre → clase) que resuelve el proveedor a partir de la config. Anadir, por ejemplo, `tts/chatterbox.py` o `images/comfyui.py` debe ser crear un fichero y registrarlo.
 - Los pasos solo hablan con el `Protocol`, nunca con una API concreta.
 - Un cliente HTTP compartido (`httpx`) con timeouts, reintentos con backoff y jitter para 429/5xx, y que no registre nunca cabeceras con claves.

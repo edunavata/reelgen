@@ -7,6 +7,8 @@ requires-python = ">=3.11,<3.14"
 dependencies = [
     "httpx>=0.27",
     "jinja2>=3.1",
+    "numpy>=2.4.6",
+    "opencv-python-headless>=5.1.0.95",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "rich>=13",
@@ -15,9 +17,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Whisper en GPU. Sin este extra todo funciona salvo `transcribe/whisper` (CI y --dry-run no lo necesitan).
+# Whisper y Depth Anything en GPU. Sin este extra todo funciona salvo `transcribe/whisper` y
+# `depth/depth_anything` (CI y --dry-run no los necesitan).
 # Instalar: `uv sync --extra gpu` o `uv tool install -e ".[gpu]"`.
-gpu = ["openai-whisper", "torch>=2.7"]
+gpu = [
+    "openai-whisper",
+    "torch>=2.7",
+    "transformers>=5.27.1",
+]
 
 [project.scripts]
 reel = "reelgen.cli:app"
@@ -32,7 +39,6 @@ packages = ["src/reelgen"]
 [dependency-groups]
 dev = [
     "mypy>=1.10",
-    "numpy>=2.4.6",
     "pre-commit>=3.7",
     "pytest>=8",
     "ruff>=0.5",

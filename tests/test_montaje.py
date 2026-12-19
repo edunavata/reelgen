@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from movimiento import medir
-from reelgen.config import Config, MontajeCfg
+from reelgen.config import Config, MontajeCfg, ParallaxCfg
 from reelgen.modelos import Edicion, Escena, EscenaEdicion, Evento, Palabra
 from reelgen.pasos.montaje import (
     Plano,
@@ -21,6 +21,7 @@ from reelgen.pasos.montaje import (
     construir_receta,
     dividir_en_planos,
     listar_audio,
+    montar,
 )
 from reelgen.pasos.subtitulos import generar_ass
 
@@ -195,7 +196,7 @@ def test_pico_final_no_supera_menos_1_db(tmp_path: Path) -> None:
         musica="musica.mp3",
         sfx=[Sfx("fx.wav", 0.5, 1.0), Sfx("fx.wav", 0.7, 1.0), Sfx("fx.wav", 0.9, 1.0)],
     )
-    _ff(*construir_comando(cfg, receta, "o.mp4")[3:], cwd=tmp_path)  # sin "ffmpeg -y -hide_banner"
+    montar(tmp_path, cfg, ParallaxCfg(), receta, "o.mp4")
     log = _ff(
         "-i", "o.mp4", "-af", "ebur128=peak=true,volumedetect", "-f", "null", "-", cwd=tmp_path
     )
@@ -223,7 +224,7 @@ def _preparar(carpeta: Path, voz: str = "sine=frequency=100:duration=8") -> None
 
 
 def _montar(carpeta: Path, r: Receta, cfg: MontajeCfg = PEQ) -> Path:
-    _ff(*construir_comando(cfg, r, "o.mp4")[3:], cwd=carpeta)
+    montar(carpeta, cfg, ParallaxCfg(), r, "o.mp4")
     return carpeta / "o.mp4"
 
 
@@ -341,7 +342,9 @@ def test_salida_con_el_formato_pedido(tmp_path: Path) -> None:
     assert abs(int(v["nb_read_frames"]) - r.total * 30) <= 1  # ni sobran ni faltan fotogramas
     assert (a["codec_name"], a["sample_rate"]) == ("aac", "48000")
     assert abs(float(s["format"]["duration"]) - r.total) < 0.05
-    nv = construir_comando(MontajeCfg(codec="h264_nvenc"), r, "o.mp4")  # sin GPU en CI
+    nv = construir_comando(
+        MontajeCfg(codec="h264_nvenc"), r, ".clips.txt", "o.mp4"
+    )  # sin GPU en CI
     assert nv[nv.index("-c:v") + 1] == "h264_nvenc"
 
 

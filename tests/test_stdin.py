@@ -73,7 +73,10 @@ def test_un_dry_run_no_pasa_la_terminal_a_ningun_proceso(
 
     monkeypatch.setattr(subprocess, "run", espia_run)
     monkeypatch.setattr(subprocess, "Popen", espia_popen)
-    cli = {s: {"proveedor": "fake"} for s in ("guion", "voz", "subtitulos", "edicion", "imagenes")}
+    cli = {
+        s: {"proveedor": "fake"}
+        for s in ("guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad")
+    }
     cli["montaje"] = {"ancho": 270, "alto": 480}
     carpeta = pipeline.nueva_carpeta("los pulpos tienen tres corazones", cli, base=tmp_path)
     cfg = cargar(cli=cli, carpeta_video=carpeta).cfg

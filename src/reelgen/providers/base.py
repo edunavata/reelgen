@@ -3,6 +3,7 @@
 from pathlib import Path
 from typing import Protocol
 
+import numpy as np
 from pydantic import BaseModel
 
 from ..costes import Coste
@@ -58,4 +59,12 @@ class Transcriber(Protocol):
 
     def transcribir(self, audio: Path, idioma: str, pista: str | None = None) -> Transcripcion:
         """`pista` es el texto esperado (el guion); un proveedor real puede usarlo o ignorarlo."""
+        ...
+
+
+class DepthEstimator(Protocol):
+    nombre: str
+
+    def estimar(self, imagen: Path) -> np.ndarray:
+        """Profundidad relativa (float32, tamano de la imagen): mas alto = mas cerca."""
         ...

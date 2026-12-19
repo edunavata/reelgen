@@ -22,6 +22,7 @@ from .pasos.edicion import PasoEdicion
 from .pasos.guion import PasoGuion
 from .pasos.imagenes import PasoImagenes
 from .pasos.montaje import PasoMontaje
+from .pasos.profundidad import PasoProfundidad
 from .pasos.subtitulos import PasoSubtitulos
 from .pasos.voz import GuionLargo, PasoVoz
 
@@ -32,6 +33,7 @@ PASOS: list[Paso] = [
     PasoSubtitulos(),
     PasoEdicion(),
     PasoImagenes(),
+    PasoProfundidad(),
     PasoMontaje(),
 ]
 

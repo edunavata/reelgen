@@ -156,10 +156,9 @@ def test_dependientes_se_recalculan_con_el_contenido_de_la_pieza_fijada(home: Pa
     assert not pipeline.calcular_plan(ctx).pasos  # todo al dia
     (video(home) / "img_02.png").write_bytes(b"otra imagen")  # el usuario la cambia por fuera
     plan = pipeline.calcular_plan(ctx)
-    assert plan.pasos == [
-        "montaje"
-    ]  # la imagen manual no se regenera; el montaje depende de su contenido
-    assert [p.pieza for p in plan.pendientes()] == ["montaje"]
+    # la imagen manual no se regenera; su mapa de profundidad y el montaje dependen de su contenido
+    assert plan.pasos == ["profundidad", "montaje"]
+    assert [p.pieza for p in plan.pendientes()] == ["profundidad", "montaje"]
 
 
 def test_pieza_manual_sin_fichero_falla_con_error_accionable(home: Path) -> None:
@@ -279,7 +278,9 @@ def test_coste_estimado_con_proveedores_reales(tmp_path: Path) -> None:
     (tmp_path / "idea.txt").write_text("idea")
     ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
     plan = pipeline.calcular_plan(ctx)
-    assert plan.pasos == ["guion", "voz", "subtitulos", "edicion", "imagenes", "montaje"]
+    assert plan.pasos == [
+        "guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad", "montaje"
+    ]  # fmt: skip
     # voz: 27,5 s (media de 25-30) * 2,9 pal/s * 6,3 car/pal = 502 car * 0,18/1000; imagenes: 10 * 0,039
     assert plan.coste_usd == pytest.approx(502 * 0.18 / 1000 + 10 * 0.039, rel=0.02)
     assert plan.coste_usd > Config().cli.confirmar_si_coste_usd
@@ -414,6 +415,39 @@ def test_rehacer_imagen_regenera_solo_esa(home: Path) -> None:
         p.name for p in video(home).glob("img_*.png") if p.stat().st_mtime_ns != antes[p.name]
     ]
     assert cambiadas == ["img_04.png"]
+
+
+def _mtimes(home: Path, patron: str) -> dict[str, int]:
+    return {p.name: p.stat().st_mtime_ns for p in video(home).glob(patron)}
+
+
+def test_profundidad_es_una_pieza_con_huella_por_escena(home: Path, tmp_path: Path) -> None:
+    assert "profundidad" in runner.invoke(app, ["estado"]).output
+    antes = _mtimes(home, "profundidad_*.png")
+    assert len(antes) == 10 and set(meta(home).profundidad) == {f"{i:02d}" for i in range(1, 11)}
+    ffmpeg(
+        "-f", "lavfi", "-i", "color=c=blue:s=720x1280", "-frames:v", "1", str(tmp_path / "a.png")
+    )
+    ffmpeg("-f", "lavfi", "-i", "color=c=red:s=720x1280", "-frames:v", "1", str(tmp_path / "b.png"))
+    r = runner.invoke(app, ["usar", "imagen:4", str(tmp_path / "a.png")])
+    assert r.exit_code == 0, r.output
+    despues = _mtimes(home, "profundidad_*.png")
+    assert [k for k in antes if despues[k] != antes[k]] == ["profundidad_04.png"]  # solo la suya
+
+    r = runner.invoke(app, ["fijar", "profundidad"])
+    assert r.exit_code == 0 and "profundidad fijada" in r.output, r.output
+    assert runner.invoke(app, ["usar", "imagen:5", str(tmp_path / "b.png")]).exit_code == 0
+    assert _mtimes(home, "profundidad_*.png") == despues  # fijada: no se recalcula
+    assert runner.invoke(app, ["soltar", "profundidad"]).exit_code == 0
+
+    r = runner.invoke(app, ["rehacer", "profundidad"])
+    assert r.exit_code == 0, r.output
+    otra = _mtimes(home, "profundidad_*.png")
+    assert all(otra[k] != despues[k] for k in otra)  # todas
+    assert (
+        "un mapa por imagen"
+        in runner.invoke(app, ["usar", "profundidad", str(tmp_path / "a.png")]).output
+    )
 
 
 def test_usar_voz_reensambla_y_soltar_la_regenera(home: Path, tmp_path: Path) -> None:

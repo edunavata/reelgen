@@ -1,11 +1,11 @@
 # reelgen
 
-De una idea a un reel vertical con un solo comando: guion (LLM), voz (ElevenLabs), subtitulos palabra a palabra (Whisper en GPU), imagenes (OpenRouter) y montaje (ffmpeg). Cada video es una carpeta de **piezas** que puedes generar, sustituir o congelar. Especificacion en `SPEC.md`; plan en `PLAN.md`.
+De una idea a un reel vertical con un solo comando: guion (LLM), voz (ElevenLabs), subtitulos palabra a palabra (Whisper en GPU), imagenes (OpenRouter), profundidad (Depth Anything en GPU) y montaje con parallax (motor propio con OpenCV + ffmpeg). Cada video es una carpeta de **piezas** que puedes generar, sustituir o congelar. Especificacion en `SPEC.md`; plan en `PLAN.md`.
 
 ## Instalacion
 
 ```bash
-uv sync --extra gpu            # torch cu128 + whisper (Blackwell sm_120); sin --extra gpu no hay Whisper
+uv sync --extra gpu            # torch cu128 + whisper + transformers (Blackwell sm_120); sin --extra gpu no hay Whisper ni parallax
 cp .env.example .env           # OPENROUTER_API_KEY, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
 uv tool install -e ".[gpu]"    # opcional: el comando `reel` en todo el sistema
 ```
@@ -17,7 +17,7 @@ La voz: la API gratuita de ElevenLabs no admite voces de la libreria (error 402)
 
 ```bash
 reel "los pulpos tienen tres corazones"       # todo automatico
-reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, edicion, imagenes, montaje)
+reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, edicion, imagenes, profundidad, montaje)
 reel "idea" --revisar                         # para tras el guion, abre $EDITOR con guion.json y sigue al cerrarlo
 reel "idea" --llm openrouter --formato top5   # otro backend de guion / otro preset
 reel config                                   # config final y de que capa viene cada valor
@@ -64,6 +64,10 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 **Guion** (`prompts/curiosidad.md`, preset `top5` para cuenta atras 5 a 1): 25-30 s (`[guion] duracion_min_s/max_s`), `titular` de 2-5 palabras, 1-2 palabras de `enfasis` por escena (literales del texto, se validan) y un re-enganche obligatorio hacia la mitad (`reenganche`). Los limites de palabras salen de la duracion y del **ritmo medido** de tu voz: cada vez que se genera voz se guardan las palabras/s por `voice_id` en `estado.json` (local, fuera de git); con voz manual, por video. El paso guion usa el valor medido si existe.
 
 **Edicion** (paso `edicion`, entre subtitulos y montaje; pieza `edicion.json`): decide el movimiento de camara de cada escena (`zoom_in`, `zoom_out`, `pan_izq`, `pan_der`, `pan_arriba`, `fijo`; `suave` o `media`) y los pocos efectos que marcan la estructura (gancho, re-enganche, revelacion, cierre). Los eventos (`golpe_zoom`, `pop`, `whoosh`, `transicion`) se anclan a un **indice de palabra** de `palabras.json` y llevan un `motivo` obligatorio (util para depurar). Lo hace un LLM propio (`[edicion] proveedor`/`modelo`, por defecto `claude`/`sonnet`, independiente de `[guion]`; prompt en `prompts/edicion.md`), con presupuestos duros validados en codigo: `golpe_zoom_max = 3`, `pop_max = 3`, `whoosh_max = 4`, `transicion_max = 1`, `separacion_min_s = 3.0` entre eventos, nada en los primeros `inicio_libre_s = 0.5`, y como mucho un momento con golpe de zoom y pop juntos (el climax); el whoosh solo en cambios de escena y la transicion en el re-enganche. Si no cumple, se reintenta 2 veces con los errores concretos; si sigue fallando, se usan las reglas sobrias con un aviso (el video no se bloquea). `[edicion] modo = "sobrio"` salta el LLM y usa solo las reglas: camara que no repite movimiento, re-enganche y pocos efectos repartidos. `reel usar edicion fichero.json` (se valida), `fijar`, `soltar` y `rehacer edicion` funcionan como con cualquier pieza. Su huella depende del texto del guion, de `palabras.json`, de la config de edicion y del hash del prompt.
+
+**Profundidad** (paso `profundidad`, pieza `profundidad`): un mapa `profundidad_NN.png` por imagen (gris de 16 bits, blanco = cerca) con Depth Anything V2 small en GPU (`[profundidad] proveedor = "depth_anything"`, el modelo se descarga de Hugging Face la primera vez). Huella por escena: cambiar una imagen recalcula solo su mapa. Se puede `fijar`, `soltar` y `rehacer profundidad`; para retocar un mapa, sustituye su png y fijala.
+
+**Movimiento** (`[montaje] movimiento`): `"parallax"` (por defecto) desplaza cada pixel segun su profundidad: el primer plano se mueve mas que el fondo en paneos y zooms. `[parallax] amplitud = 0.03` (fraccion del ancho; sobreescala la imagen lo justo para no ver bordes), `suavizado = 0.008` (dilata y difumina el mapa en los contornos para que no se desgarren) y `umbral_uniforme = 0.15` (un mapa que varia menos va sin parallax). `"plano"` no calcula mapas ni necesita GPU. El render es propio (OpenCV, subpixel, un clip por plano en `clips/` cacheado por su huella); la pasada final de ffmpeg anade golpes de zoom, subtitulos y audio.
 
 **Montaje** (`[montaje]`): ningun plano dura mas de `plano_max_s` (3,0); las escenas largas se parten en planos y el movimiento es continuo (el segundo plano sigue el mismo recorrido con el mismo encuadre, sin saltos ni sonido); `zoom` base 0,06; golpe de zoom (`punch_s` 0,4 s con entrada y salida suaves, `punch_zoom` +4 %) solo en los eventos `golpe_zoom`; titular grande centrado ~1,5 s (`titular`); barra de progreso fina abajo (`barra_progreso`, `barra_altura`).
 

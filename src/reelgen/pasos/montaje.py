@@ -1,25 +1,34 @@
-"""Paso 5: imagenes + voz + subtitulos -> reel.mp4 (ffmpeg).
+"""Paso 5: imagenes + profundidad + voz + subtitulos -> reel.mp4.
 
-Planos cortos con movimientos variados, golpe de zoom en las palabras de enfasis, musica con
-ducking y efectos de sonido. `construir_receta` decide TODO (planos, movimientos, efectos) de forma
-pura y determinista; `construir_comando` solo la traduce a ffmpeg.
+Planos cortos con movimientos variados (con parallax si hay mapa de profundidad), golpe de zoom
+en las palabras de enfasis, musica con ducking y efectos de sonido. `construir_receta` decide TODO
+(planos, movimientos, efectos) de forma pura y determinista. Cada plano se renderiza aparte con el
+motor propio (`render.py`) en un clip cacheado por su huella; la pasada final (`construir_comando`)
+concatena los clips sin recodificarlos y anade golpes de zoom, subtitulos, barra, titular y audio,
+que usan el tiempo global.
 """
 
 import json
 import math
+import os
 import random
+import time
 import tomllib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..artefactos import ficheros, hash_artefacto, sha
-from ..config import MontajeCfg, raiz
+from ..artefactos import escribir_atomico, ficheros, hash_artefacto, sha, sha_json
+from ..config import MontajeCfg, ParallaxCfg, raiz
 from ..costes import Coste
 from ..errores import ConfigError, ProviderError
 from ..ffmpeg import correr, duracion
+from ..ffmpeg import fotogramas as contar_fotogramas
 from ..modelos import Edicion, EleccionMusica, Escena, Evento, Palabra, indices_de_escena
+from ..render import Camara, cargar_imagen, cargar_mapa, escribir_clip
 from .base import Contexto, Paso, semilla_de
+from .profundidad import ruta_mapa
 
 EXT_AUDIO = (".mp3", ".wav", ".ogg", ".flac", ".m4a")
 CATEGORIAS_SFX = ("whoosh", "pop", "transicion")
@@ -34,17 +43,14 @@ def inicios_de_escena(textos: list[str], pals: list[Palabra]) -> list[float]:
 
 
 @dataclass(kw_only=True)
-class Plano:
+class Plano(Camara):
+    """Camara (frames, mov, ancla ax/ay, tramo p0-p1 del recorrido de la escena, fuerza) + que
+    imagen y que mapa de profundidad usa y donde cae en el reel."""
+
     imagen: str
     escena: int  # indice desde 0
     f0: int  # frame de inicio en el reel
-    frames: int
-    mov: str
-    ax: float  # ancla (0-1) del encuadre
-    ay: float
-    p0: float = 0.0  # tramo (0-1) del movimiento de la escena que recorre este plano
-    p1: float = 1.0
-    fuerza: float = 1.0  # 1 = suave, FUERZA_MEDIA = media
+    mapa: str | None = None  # profundidad_NN.png; None = movimiento plano
 
 
 FUERZA_MEDIA = 1.6
@@ -174,6 +180,7 @@ def construir_receta(
     total: float,
     seed: int,
     res: Recursos,
+    mapas: list[str | None] | None = None,
 ) -> Receta:
     """El movimiento de cada escena es continuo: al partirla en planos, cada uno sigue el tramo
     siguiente del mismo recorrido con la misma ancla (cambiarla descoloca la imagen de golpe) y
@@ -204,6 +211,7 @@ def construir_receta(
                     p0=p0,
                     p1=p1,
                     fuerza=fuerza,
+                    mapa=mapas[esc] if mapas else None,
                 )
             )
     receta = Receta(planos, total, musica=str(res.musica) if res.musica else None)
@@ -237,47 +245,41 @@ def _efectos(
 # --- ffmpeg ------------------------------------------------------------------------------------
 
 
-def _zoompan(p: Plano, cfg: MontajeCfg) -> str:
-    """Expresiones z/x/y de zoompan: el movimiento recorre el tramo [p0, p1] de la escena."""
-    a = cfg.zoom * p.fuerza
-    prog = f"({p.p0:.4f}+{p.p1 - p.p0:.4f}*on/{p.frames})"
-    cx, cy = f"(iw-iw/zoom)*{p.ax:.3f}", f"(ih-ih/zoom)*{p.ay:.3f}"
-    pan_z = f"{1 + 1.5 * a:.4f}"
-    if p.mov == "zoom_in":
-        zz, x, y = f"1+{a:.4f}*{prog}", cx, cy
-    elif p.mov == "zoom_out":
-        zz, x, y = f"1+{a:.4f}*(1-{prog})", cx, cy
-    elif p.mov == "pan_izq":  # la camara se desplaza hacia la izquierda
-        zz, x, y = pan_z, f"(iw-iw/zoom)*(1-{prog})", cy
-    elif p.mov == "pan_der":
-        zz, x, y = pan_z, f"(iw-iw/zoom)*{prog}", cy
-    elif p.mov == "pan_arriba":
-        zz, x, y = pan_z, cx, f"(ih-ih/zoom)*(1-{prog})"
-    else:  # fijo
-        zz, x, y = "1", "0", "0"
-    return f"z='{zz}':x='{x}':y='{y}'"
-
-
-def _pulso(golpes: list[float], cfg: MontajeCfg) -> str:
+def _pulso(golpes: list[float], cfg: MontajeCfg, t: str = "t") -> str:
     """Suma de pulsos de coseno (0->1->0 en `punch_s`, entrada y salida suaves) con el pico un
     cuarto de pulso despues de la palabra. Un pulso de pocos fotogramas se ve como un salto."""
     d = cfg.punch_s
     return "+".join(
-        f"between(t,{a - d / 4:.3f},{a + 3 * d / 4:.3f})*(0.5-0.5*cos({2 * math.pi / d:.4f}*(t-{a - d / 4:.3f})))"
+        f"between({t},{a - d / 4:.3f},{a + 3 * d / 4:.3f})*(0.5-0.5*cos({2 * math.pi / d:.4f}*({t}-{a - d / 4:.3f})))"
         for a in golpes
     )
 
 
-def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]:
-    """Comando ffmpeg (se ejecuta con cwd = carpeta del video)."""
-    w, h, fps = cfg.ancho, cfg.alto, cfg.fps
-    ps = receta.planos
+def _golpe(golpes: list[float], cfg: MontajeCfg) -> str:
+    """Golpe de zoom al centro con `perspective` (interpola con precision subpixel; escalar a un
+    tamano entero y recortar temblaba +-1 px). Solo se activa durante los pulsos."""
+    t = f"(in/{cfg.fps})"  # perspective no tiene `t`: el numero de fotograma
+    q = f"(0.5-0.5/(1+{cfg.punch_zoom}*({_pulso(golpes, cfg, t)})))"  # borde que se recorta
+    esquinas = dict(
+        x0=f"W*{q}", y0=f"H*{q}", x1=f"W*(1-{q})", y1=f"H*{q}",
+        x2=f"W*{q}", y2=f"H*(1-{q})", x3=f"W*(1-{q})", y3=f"H*(1-{q})",
+    )  # fmt: skip
+    d = cfg.punch_s
+    activo = "+".join(f"between(t,{a - d / 4:.3f},{a + 3 * d / 4:.3f})" for a in golpes)
+    return (
+        "perspective="
+        + ":".join(f"{k}='{v}'" for k, v in esquinas.items())
+        + f":interpolation=linear:eval=frame:enable='{activo}'"
+    )
+
+
+def construir_comando(cfg: MontajeCfg, receta: Receta, lista: str, salida: str) -> list[str]:
+    """Pasada final (cwd = carpeta del video): los clips de `lista` (concat) + golpes de zoom,
+    subtitulos y audio."""
     cmd = ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "warning"]
-    for p in ps:
-        cmd += ["-i", p.imagen]  # una entrada por plano, aunque repita imagen
-    n = len(ps)
-    cmd += ["-i", "voz.mp3"]
-    idx = n + 1
+    cmd += ["-f", "concat", "-safe", "0", "-i", lista]
+    cmd += ["-i", "voz.mp3"]  # entrada 1
+    idx = 2
     i_mus = None
     if receta.musica:
         cmd += ["-stream_loop", "-1", "-i", receta.musica]
@@ -292,22 +294,13 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
 
     # --- video ---
     filtros = []
-    for k, p in enumerate(ps):
-        # trim: una imagen animada daria `d` fotogramas por cada uno suyo y desplazaria el concat
-        filtros.append(
-            f"[{k}:v]trim=end_frame=1,scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
-            f"zoompan={_zoompan(p, cfg)}:d={p.frames}:s={w}x{h}:fps={fps},setsar=1[v{k}]"
-        )
-    cadena = f"{''.join(f'[v{k}]' for k in range(n))}concat=n={n}:v=1:a=0"
-    if receta.golpes:  # golpe de zoom: escala por fotograma y recorta al centro
-        pulso = _pulso(receta.golpes, cfg)
-        ancho = f"trunc({w}*(1+{cfg.punch_zoom}*({pulso}))/2)*2"
-        alto = f"trunc({h}*(1+{cfg.punch_zoom}*({pulso}))/2)*2"
-        cadena += f",scale=w='{ancho}':h='{alto}':eval=frame,crop={w}:{h}"
+    cadena = "[0:v]setsar=1"
+    if receta.golpes:
+        cadena += "," + _golpe(receta.golpes, cfg)
     filtros.append(f"{cadena},subtitles=subs.ass,format=yuv420p[vout]")
 
     # --- audio: voz, musica con ducking y efectos; limitador final sobre toda la mezcla ---
-    loud = f"[{n}:a]loudnorm=I={cfg.lufs}:TP=-1.5:LRA=11"
+    loud = f"[1:a]loudnorm=I={cfg.lufs}:TP=-1.5:LRA=11"
     mezcla = ["[voz]"]
     if i_mus is not None:
         total = receta.total
@@ -357,9 +350,92 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
     return [*cmd, "-movflags", "+faststart", salida]
 
 
+# --- clips por plano -------------------------------------------------------------------------
+
+MOTOR = 1  # sube si cambia lo que el motor dibuja: invalida todos los clips
+
+
+def clave_clip(carpeta: Path, p: Plano, cfg: MontajeCfg, par: ParallaxCfg) -> str:
+    """Huella de un clip: solo lo que cambia sus fotogramas (no su posicion en el reel)."""
+    mapa = sha((carpeta / p.mapa).read_bytes()) if p.mapa else None
+    return sha_json(
+        [
+            MOTOR,
+            sha((carpeta / p.imagen).read_bytes()),
+            mapa,
+            [p.frames, p.mov, p.ax, p.ay, p.p0, p.p1, p.fuerza],
+            [cfg.ancho, cfg.alto, cfg.fps, cfg.zoom, cfg.preset],
+            par.model_dump() if mapa else None,
+        ]
+    )[:24]
+
+
+def renderizar_planos(
+    carpeta: Path, cfg: MontajeCfg, par: ParallaxCfg, planos: list[Plano], log: Any = None
+) -> list[Path]:
+    """Un clip por plano en `clips/`, en paralelo; los que ya existen con su huella no se tocan
+    y los que ya no usa ninguna receta se borran."""
+    dir_clips = carpeta / "clips"
+    dir_clips.mkdir(exist_ok=True)
+    rutas = [dir_clips / f"{clave_clip(carpeta, p, cfg, par)}.mp4" for p in planos]
+    pendientes = {r: p for r, p in zip(rutas, planos, strict=True) if not r.exists()}
+
+    def uno(ruta: Path, p: Plano) -> float:
+        t0 = time.perf_counter()
+        img = cargar_imagen(carpeta / p.imagen, cfg.ancho, cfg.alto)
+        mapa = cargar_mapa(carpeta / p.mapa, cfg.ancho, cfg.alto, par) if p.mapa else None
+        if p.mapa and mapa is None and log:
+            log.info("montaje: %s casi uniforme, escena %d sin parallax", p.mapa, p.escena + 1)
+        tmp = ruta.with_name(f".{ruta.name}")
+        escribir_clip(p, cfg, par, img, mapa, tmp)
+        if (n := contar_fotogramas(tmp)) != p.frames:
+            raise ProviderError(
+                f"El clip de la escena {p.escena + 1} tiene {n} fotogramas y no {p.frames}"
+            )
+        tmp.replace(ruta)
+        return time.perf_counter() - t0
+
+    t0 = time.perf_counter()
+    hilos = max(1, min(len(pendientes), (os.cpu_count() or 2) // 2))
+    with ThreadPoolExecutor(max_workers=hilos, thread_name_prefix="clip") as ex:
+        tiempos = list(ex.map(lambda rp: uno(*rp), pendientes.items()))
+    if log:
+        fr = sum(p.frames for p in pendientes.values())
+        log.info(
+            "montaje: %d clips nuevos (%d en cache) en %.1fs; %.1f ms por fotograma y hilo",
+            len(pendientes), len(planos) - len(pendientes), time.perf_counter() - t0,
+            1000 * sum(tiempos) / fr if fr else 0.0,
+        )  # fmt: skip
+    usados = set(rutas)
+    for viejo in dir_clips.glob("*.mp4"):
+        if viejo not in usados:
+            viejo.unlink()
+    return rutas
+
+
+def montar(
+    carpeta: Path,
+    cfg: MontajeCfg,
+    par: ParallaxCfg,
+    receta: Receta,
+    salida: str,
+    log: Any = None,
+) -> None:
+    """Clips por plano + pasada final. `salida` es relativa a `carpeta`."""
+    rutas = renderizar_planos(carpeta, cfg, par, receta.planos, log)
+    lista = ".clips.txt"
+    escribir_atomico(
+        carpeta / lista, "".join(f"file '{r.relative_to(carpeta).as_posix()}'\n" for r in rutas)
+    )
+    t0 = time.perf_counter()
+    correr(construir_comando(cfg, receta, lista, salida), carpeta)
+    if log:
+        log.info("montaje: pasada final en %.1fs", time.perf_counter() - t0)
+
+
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 6
+    version = 7
     entradas = (
         "guion.json",
         "voz.mp3",
@@ -367,6 +443,7 @@ class PasoMontaje(Paso):
         "subs.ass",
         "edicion.json",
         "img_*",
+        "profundidad_*",
         "musica.mp3",
     )
     salidas = ("reel.mp4",)
@@ -388,7 +465,7 @@ class PasoMontaje(Paso):
         }
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
-        return ctx.cfg.montaje.model_dump()
+        return {**ctx.cfg.montaje.model_dump(), "parallax": ctx.cfg.parallax.model_dump()}
 
     def run(self, ctx: Contexto) -> Coste:
         receta = receta_de(ctx)
@@ -400,7 +477,7 @@ class PasoMontaje(Paso):
             Path(receta.musica).name if receta.musica else "no",
         )
         tmp = ".reel.tmp.mp4"
-        correr(construir_comando(ctx.cfg.montaje, receta, tmp), ctx.carpeta)
+        montar(ctx.carpeta, ctx.cfg.montaje, ctx.cfg.parallax, receta, tmp, ctx.log)
         ctx.ruta(tmp).replace(ctx.ruta("reel.mp4"))
         return Coste()
 
@@ -421,4 +498,11 @@ def receta_de(ctx: Contexto) -> Receta:
     total = duracion(ctx.ruta("voz.mp3")) + c.cola_s
     res = recursos(ctx)
     edicion = Edicion.model_validate_json(ctx.ruta("edicion.json").read_text(encoding="utf-8"))
-    return construir_receta(c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res)
+    mapas: list[str | None] = [None] * len(imagenes)
+    if c.movimiento == "parallax":
+        mapas = [
+            m if ctx.ruta(m := ruta_mapa(i)).exists() else None for i in range(1, len(imagenes) + 1)
+        ]
+    return construir_receta(
+        c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res, mapas
+    )

@@ -20,10 +20,11 @@ Paro al final de cada fase para que pruebes. No toco nada hasta tu OK.
 - Huella = sha256 de entradas + config relevante + hash de prompt, en `meta.json`.
 - Legacy intacto, solo referencia.
 
-## Siguiente fase: parallax por plano (pendiente)
-Dividir el montaje en un clip por plano para dar a cada uno movimiento con parallax. Requisitos que salen de la revision del montaje (diciembre de 2026):
-- **Motor de render propio con precision subpixel.** zoompan recorta a pixel entero de la entrada (a 2x, pasos de 0,5 px): en los paneos lentos la velocidad alterna 1,1 / 1,1 / 0,3 px por fotograma, y el golpe de zoom tiembla +-1 px por el recorte centrado a pixel entero. Supermuestrear a 4x no lo arregla (2,7x mas lento, 2,7 GB de RAM). El parallax necesita varias capas desplazadas con precision subpixel, que zoompan no da; el motor nuevo debe eliminar tambien ese temblor. `tests/movimiento.py` lo mide: el test de saltos tolera hoy ~2 px y se puede endurecer cuando se cambie de motor.
-- **Clips por plano, efectos globales en la pasada final.** Cada plano se renderiza aparte (cacheable por plano); golpe de zoom, subtitulos, barra de progreso y audio usan el tiempo global y van en una pasada final sobre el video concatenado. Los clips deben salir con parametros identicos (resolucion, fps, pix_fmt, timebase) para concatenar sin recodificar, o se recodifica en la pasada final. El numero de fotogramas de cada clip tiene que coincidir exactamente con el plano de la receta (`dividir_en_planos`).
+## Fase parallax por plano (hecha, diciembre de 2026)
+- Paso `profundidad` (pieza `profundidad`, huella por escena en `meta.profundidad`): Depth Anything V2 small en GPU (extra `gpu`: torch + transformers, preprocesado con OpenCV, sin Pillow), `fake` con degradado vertical para `--dry-run`. Corre en paralelo con voz y subtitulos (solo depende de las imagenes).
+- Motor propio `render.py`: `warpAffine`/`remap` bilineal, subpixel. Sustituye a zoompan en todos los movimientos. El golpe de zoom pasa a `perspective` (interpola subpixel) en la pasada final.
+- Clips por plano en `clips/<huella>.mp4` (libx264 crf 12, mismos codec, tamano, fps, pix_fmt y timebase), concat demuxer sin recodificar y pasada final con golpes, subtitulos y audio. Se comprueba que cada clip tiene exactamente los fotogramas del plano.
+- `tests/movimiento.py` mide ahora con flujo optico (Lucas-Kanade + semejanza): la correlacion de fase sesgaba los movimientos subpixel hacia el pixel entero. `test_saltos` exige 3,3 veces menos salto que antes y velocidad constante en los paneos, en los dos modos.
 
 ## Dudas nuevas y pendientes
 - `--reanudar` y `--rehacer` ahora son casi redundantes con la caché por huella. Propongo mantenerlos como atajos: `--rehacer` borra huellas, `--reanudar` solo reejecuta.

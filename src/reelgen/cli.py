@@ -21,7 +21,7 @@ from .ffmpeg import duracion
 from .modelos import Guion
 from .pasos.montaje import recursos
 
-CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "edicion", "imagenes")
+CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad")
 
 
 class GrupoPorDefecto(TyperGroup):

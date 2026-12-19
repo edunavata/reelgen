@@ -19,6 +19,8 @@ REGISTRO: dict[tuple[str, str], str] = {
     ("images", "fake"): "reelgen.providers.images.fake:FakeImages",
     ("transcribe", "whisper"): "reelgen.providers.transcribe.whisper:WhisperTranscriber",
     ("transcribe", "fake"): "reelgen.providers.transcribe.fake:FakeTranscriber",
+    ("depth", "depth_anything"): "reelgen.providers.depth.depth_anything:DepthAnything",
+    ("depth", "fake"): "reelgen.providers.depth.fake:FakeDepth",
 }
 
 
