@@ -30,7 +30,13 @@ build-backend = "hatchling.build"
 packages = ["src/reelgen"]
 
 [dependency-groups]
-dev = ["mypy>=1.10", "pre-commit>=3.7", "pytest>=8", "ruff>=0.5"]
+dev = [
+    "mypy>=1.10",
+    "numpy>=2.4.6",
+    "pre-commit>=3.7",
+    "pytest>=8",
+    "ruff>=0.5",
+]
 
 [tool.uv]
 default-groups = ["dev"]

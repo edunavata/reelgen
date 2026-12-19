@@ -68,7 +68,7 @@ def filtro_de(cmd: list[str]) -> str:
 
 def test_valores_por_defecto_sobrios() -> None:
     c = MontajeCfg()
-    assert (c.plano_max_s, c.zoom, c.punch_zoom, c.punch_s) == (3.0, 0.06, 0.04, 0.12)
+    assert (c.plano_max_s, c.zoom, c.punch_zoom, c.punch_s) == (3.0, 0.06, 0.04, 0.4)
     assert max(c.vol_whoosh, c.vol_pop, c.vol_transicion) <= 0.2 < 1.0  # muy por debajo de la voz
     assert c.techo_db == -1.0
 
@@ -94,9 +94,7 @@ def test_movimiento_continuo_dentro_de_una_escena() -> None:
         assert {p.mov for p in ps} == {MOVS[esc]}  # misma direccion en todos los planos
         assert ps[0].p0 == 0 and ps[-1].p1 == 1
         assert all(b.p0 == a.p1 for a, b in zip(ps, ps[1:], strict=False))  # el recorrido sigue
-        assert all(
-            0 < abs(b.ax - a.ax) + abs(b.ay - a.ay) <= 0.4 for a, b in zip(ps, ps[1:], strict=False)
-        )  # ligero reencuadre
+        assert {(p.ax, p.ay) for p in ps} == {(ps[0].ax, ps[0].ay)}  # sin saltos de encuadre
         assert all(p.imagen == IMGS[esc] for p in ps)
     assert r.sfx == [] and r.golpes == []  # partir una escena nunca suena ni golpea
 
@@ -120,7 +118,8 @@ def test_golpe_de_zoom_solo_en_los_eventos() -> None:
     f = filtro_de(construir_comando(MontajeCfg(), r, "o.mp4"))
     assert "eval=frame" in f and f.count("between(t,") == 2 * 2  # en ancho y en alto
     assert "1+0.04*(" in f  # +4 %
-    assert f"between(t,{p[10].ini:.3f},{p[10].ini + 0.12:.3f})" in f  # 0,12 s
+    a = p[10].ini
+    assert f"between(t,{a - 0.1:.3f},{a + 0.3:.3f})" in f and "cos(" in f  # 0,4 s, suave
     assert "eval=frame" not in filtro_de(construir_comando(MontajeCfg(), receta(), "o.mp4"))
     sin = receta(edicion(("golpe_zoom", 10)), cfg=MontajeCfg(punch=False))
     assert sin.golpes == []

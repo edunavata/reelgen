@@ -123,7 +123,7 @@ class MontajeCfg(_Seccion):
     plano_max_s: float = 3.0  # ningun plano dura mas: las escenas largas se dividen
     semilla: int | None = None  # None: derivada de la idea (reproducible)
     punch: bool = True  # golpe de zoom en las palabras de enfasis
-    punch_s: float = 0.12
+    punch_s: float = 0.4  # pulso de coseno; con menos de ~0,3 s se ve como un salto
     punch_zoom: float = 0.04
     titular: bool = True
     titular_s: float = 1.5

@@ -47,7 +47,6 @@ class Plano:
 
 
 FUERZA_MEDIA = 1.6
-REENCUADRE = 0.15  # desplazamiento de ancla entre planos de una misma escena
 
 
 @dataclass
@@ -130,9 +129,9 @@ def construir_receta(
     seed: int,
     res: Recursos,
 ) -> Receta:
-    """El movimiento de cada escena es continuo: al partirla en planos, cada uno sigue en la
-    misma direccion (mismo tramo del recorrido) con un ligero reencuadre y sin efecto de sonido.
-    Los efectos salen solo de los eventos de la edicion."""
+    """El movimiento de cada escena es continuo: al partirla en planos, cada uno sigue el tramo
+    siguiente del mismo recorrido con la misma ancla (cambiarla descoloca la imagen de golpe) y
+    sin efecto de sonido. Los efectos salen solo de los eventos de la edicion."""
     inicios = inicios_de_escena([e.texto for e in escenas], pals)
     trozos = dividir_en_planos(inicios, total, cfg)
     rng = random.Random(seed)
@@ -144,25 +143,11 @@ def construir_receta(
         mov = e.movimiento if e else "fijo"
         fuerza = FUERZA_MEDIA if e and e.intensidad == "media" else 1.0
         ax, ay = rng.choice((0.35, 0.5, 0.65)), rng.choice((0.4, 0.5, 0.6))
-        sx, sy = rng.choice((-1, 1)), rng.choice((-1, 1))
         suma, acum = sum(fr for _, _, fr in propios), 0
-        for k, (_, f0, fr) in enumerate(propios):
+        for _, f0, fr in propios:
             p0, p1 = acum / suma, (acum + fr) / suma
             acum += fr
-            planos.append(
-                Plano(
-                    imagenes[esc],
-                    esc,
-                    f0,
-                    fr,
-                    mov,
-                    min(0.85, max(0.15, ax + sx * REENCUADRE * (k % 2))),
-                    min(0.85, max(0.15, ay + sy * REENCUADRE * (k % 2))),
-                    p0,
-                    p1,
-                    fuerza,
-                )
-            )
+            planos.append(Plano(imagenes[esc], esc, f0, fr, mov, ax, ay, p0, p1, fuerza))
     receta = Receta(planos, total, musica=str(res.musica) if res.musica else None)
     evs = [v for v in edicion.eventos if v.palabra < len(pals) and pals[v.palabra].ini < total]
     if cfg.punch:
@@ -216,10 +201,12 @@ def _zoompan(p: Plano, cfg: MontajeCfg) -> str:
 
 
 def _pulso(golpes: list[float], cfg: MontajeCfg) -> str:
-    """Suma de pulsos triangulares (0->1->0 en `punch_s`) en cada instante de golpe."""
+    """Suma de pulsos de coseno (0->1->0 en `punch_s`, entrada y salida suaves) con el pico un
+    cuarto de pulso despues de la palabra. Un pulso de pocos fotogramas se ve como un salto."""
     d = cfg.punch_s
     return "+".join(
-        f"between(t,{a:.3f},{a + d:.3f})*(1-abs(t-{a + d / 2:.4f})/{d / 2:.4f})" for a in golpes
+        f"between(t,{a - d / 4:.3f},{a + 3 * d / 4:.3f})*(0.5-0.5*cos({2 * math.pi / d:.4f}*(t-{a - d / 4:.3f})))"
+        for a in golpes
     )
 
 
@@ -313,7 +300,7 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
 
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 4
+    version = 5
     entradas = (
         "guion.json",
         "voz.mp3",
@@ -345,25 +332,7 @@ class PasoMontaje(Paso):
         return ctx.cfg.montaje.model_dump()
 
     def run(self, ctx: Contexto) -> Coste:
-        c = ctx.cfg.montaje
-        guion = ctx.guion()
-        pals = [
-            Palabra(**p) for p in json.loads(ctx.ruta("palabras.json").read_text(encoding="utf-8"))
-        ]
-        imagenes: list[str] = []
-        for i in range(1, len(guion.escenas) + 1):
-            f: list[Path] = ficheros(ctx.carpeta, f"img_{i:02d}.*")
-            if not f:
-                raise ProviderError(
-                    f"Falta la imagen de la escena {i}: reintenta con reel rehacer imagen:{i}"
-                )
-            imagenes.append(f[0].name)
-        total = duracion(ctx.ruta("voz.mp3")) + c.cola_s
-        res = recursos(ctx)
-        edicion = Edicion.model_validate_json(ctx.ruta("edicion.json").read_text(encoding="utf-8"))
-        receta = construir_receta(
-            c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res
-        )
+        receta = receta_de(ctx)
         ctx.log.info(
             "montaje: %d planos, %d golpes de zoom, %d sonidos, musica: %s",
             len(receta.planos),
@@ -372,6 +341,25 @@ class PasoMontaje(Paso):
             Path(receta.musica).name if receta.musica else "no",
         )
         tmp = ".reel.tmp.mp4"
-        correr(construir_comando(c, receta, tmp), ctx.carpeta)
+        correr(construir_comando(ctx.cfg.montaje, receta, tmp), ctx.carpeta)
         ctx.ruta(tmp).replace(ctx.ruta("reel.mp4"))
         return Coste()
+
+
+def receta_de(ctx: Contexto) -> Receta:
+    """La receta del video a partir de sus artefactos (la usan el paso y los tests de saltos)."""
+    c = ctx.cfg.montaje
+    guion = ctx.guion()
+    pals = [Palabra(**p) for p in json.loads(ctx.ruta("palabras.json").read_text(encoding="utf-8"))]
+    imagenes: list[str] = []
+    for i in range(1, len(guion.escenas) + 1):
+        f: list[Path] = ficheros(ctx.carpeta, f"img_{i:02d}.*")
+        if not f:
+            raise ProviderError(
+                f"Falta la imagen de la escena {i}: reintenta con reel rehacer imagen:{i}"
+            )
+        imagenes.append(f[0].name)
+    total = duracion(ctx.ruta("voz.mp3")) + c.cola_s
+    res = recursos(ctx)
+    edicion = Edicion.model_validate_json(ctx.ruta("edicion.json").read_text(encoding="utf-8"))
+    return construir_receta(c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res)
