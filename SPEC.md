@@ -88,12 +88,64 @@ Parte de `legacy/montaje.py` (zoompan alterno, concat, subtitulos quemados, loud
 - Musica opcional: si existe `assets/musica/*.mp3`, elige una (o la indicada con `--musica`) y la mezcla a volumen bajo.
 - Codificacion `libx264 -preset veryfast -crf 20`, con `h264_nvenc` como opcion en config.
 
+## Arquitectura
+
+Objetivo: una base comoda y extensible. Anadir un proveedor, un paso o un formato de reel debe hacerse sin tocar el resto del codigo. Sin sobreingenieria: nada de colas, servicios ni bases de datos. Un paquete Python bien estructurado.
+
+### Proveedores intercambiables (todos, no solo el LLM)
+
+- Un `Protocol` por capacidad: `LLMProvider`, `TTSProvider`, `ImageProvider`, `Transcriber`.
+- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `transcribe/whisper.py` y, para `--dry-run`, un `fake.py` en cada capacidad.
+- Un registro sencillo (diccionario nombre → clase) que resuelve el proveedor a partir de la config. Anadir, por ejemplo, `tts/chatterbox.py` o `images/comfyui.py` debe ser crear un fichero y registrarlo.
+- Los pasos solo hablan con el `Protocol`, nunca con una API concreta.
+- Un cliente HTTP compartido (`httpx`) con timeouts, reintentos con backoff y jitter para 429/5xx, y que no registre nunca cabeceras con claves.
+
+### Pasos con contrato explicito
+
+- Cada paso implementa una interfaz comun: `nombre`, `entradas` (artefactos que lee), `salidas` (artefactos que escribe) y `run(ctx)`.
+- El pipeline es una lista ordenada de pasos declarada en un solo sitio. Las dependencias salen de entradas y salidas, de modo que se pueda calcular que rehacer cuando cambia algo. Los pasos independientes (imagenes frente a voz/subtitulos) pueden ejecutarse en paralelo.
+- `ctx` contiene la config resuelta, la carpeta del video, el logger y los proveedores.
+
+### Cache por contenido, no por existencia
+
+- Cada paso calcula una huella (hash) de sus entradas reales: los artefactos de los que depende, la parte relevante de la config (modelo, voz, estilo...) y la version de su prompt.
+- La huella se guarda en `meta.json`. Un paso se salta solo si su salida existe **y** su huella coincide. Si cambias la voz en la config, se rehacen la voz, los subtitulos y el montaje, pero no el guion ni las imagenes.
+- Las imagenes llevan huella por escena: editar el prompt de la escena 5 regenera solo esa imagen.
+
+### Configuracion por capas, validada
+
+- Orden de precedencia, de menor a mayor: valores por defecto en codigo → `config.toml` → preset de formato → overrides del video (`videos/<carpeta>/config.toml`) → variables de entorno → flags de la CLI.
+- Todo se valida con **pydantic-settings**. Un error de config falla al arrancar con un mensaje claro, no a mitad del pipeline.
+- **Presets de formato** en `formatos/*.toml` (por ejemplo `curiosidad.toml`, `top5.toml`, `historia.toml`): cada uno fija su prompt de guion, duracion, numero de escenas, estilo de subtitulos y estilo visual. Se elige con `--formato`. Asi se crean nuevos tipos de reel sin tocar codigo.
+- `reel config` muestra la config final resuelta, indicando de que capa viene cada valor.
+- Los secretos solo en `.env` o en el entorno. Nunca en el TOML, en `meta.json` ni en los logs.
+
+### Prompts versionados
+
+- Los prompts en `prompts/` con plantillas (Jinja2 o `string.Template`), con las reglas numericas (palabras, escenas) inyectadas desde la config, no escritas a mano.
+- `meta.json` guarda el hash del prompt usado, para comparar resultados entre versiones.
+
+### Observabilidad y costes
+
+- Logging estructurado: consola legible con `rich` y `log.txt` por video. Duracion por paso.
+- Cada proveedor informa del coste estimado de cada llamada (tokens, caracteres o imagenes, segun el caso) y el pipeline lo suma en `meta.json` y en el resumen final.
+- Errores tipados (`ConfigError`, `ProviderError`, `ValidationError`) con mensajes accionables.
+
+### Calidad del codigo
+
+- Tipado completo y `mypy` (o `pyright`) en modo estricto en `src/`.
+- `ruff` para lint y formato, y `pre-commit` con ruff, mypy y pytest rapido.
+- GitHub Actions: lint, tipos y tests con `--dry-run` (sin GPU ni claves).
+- Los tests de proveedores reales van marcados (`@pytest.mark.integration`) y no se ejecutan por defecto.
+
 ## Interfaz
 
 ```bash
 reel "idea"                       # todo automatico
 reel "idea" --revisar             # para tras el guion, abre $EDITOR con guion.json y continua al cerrar
 reel "idea" --llm openrouter      # elegir backend de guion
+reel "idea" --formato top5        # elegir preset de tipo de reel
+reel config                       # ver la config final y de que capa viene cada valor
 reel --reanudar videos/<carpeta>  # retoma un video a medias
 reel --rehacer imagenes videos/<carpeta>   # regenera un paso y los siguientes
 reel --rehacer imagen:5 videos/<carpeta>   # regenera solo la imagen de la escena 5 y remonta
@@ -107,13 +159,23 @@ Al terminar, imprime la ruta del mp4, la duracion, el numero de escenas y el cos
 ```
 reelgen/
   pyproject.toml        # uv; entry point "reel"; torch desde el indice cu128
-  config.toml           # valores por defecto (modelos, voz, duraciones, fuente...)
+  config.toml           # valores por defecto del usuario
   .env.example          # OPENROUTER_API_KEY, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
-  prompts/guion.md      # prompt de sistema del guion (iterarlo es parte del juego)
+  formatos/             # presets de tipo de reel (curiosidad.toml, top5.toml...)
+  prompts/              # plantillas de prompt versionadas
   src/reelgen/
-    cli.py  pipeline.py  config.py  modelos.py   # pydantic: Guion, Escena, Palabra
-    pasos/guion.py  voz.py  subtitulos.py  imagenes.py  montaje.py
-    backends/llm_claude.py  llm_openrouter.py
+    cli.py              # typer
+    config.py           # pydantic-settings, capas y presets
+    modelos.py          # pydantic: Guion, Escena, Palabra, Meta
+    pipeline.py         # orden de pasos, dependencias, cache por huella, paralelismo
+    errores.py  http.py  log.py  costes.py
+    pasos/              # guion.py voz.py subtitulos.py imagenes.py montaje.py
+    providers/
+      base.py           # Protocols y registro
+      llm/              # claude_cli.py openrouter.py fake.py
+      tts/              # elevenlabs.py fake.py
+      images/           # openrouter.py fake.py
+      transcribe/       # whisper.py fake.py
   assets/musica/
   tests/
   legacy/               # scripts originales, solo como referencia
@@ -134,7 +196,7 @@ reelgen/
 
 ## Fases (un commit por fase)
 
-1. Esqueleto del repo, `pyproject`, config, modelos pydantic y CLI con `--dry-run` de punta a punta (montaje real con entradas falsas).
+1. Esqueleto del repo, `pyproject`, ruff, mypy, pre-commit, config por capas, modelos pydantic, `Protocol`s y registro de proveedores, pipeline con cache por huella y CLI con `--dry-run` de punta a punta (proveedores falsos y montaje real). Esta fase es la base: tomate el tiempo de dejarla bien antes de conectar APIs.
 2. Paso de guion con los dos backends, validacion y reintentos. Probarlo con 3 ideas distintas e iterar el prompt.
 3. Voz con ElevenLabs y control de duracion.
 4. Whisper y subtitulos con correccion desde el guion.

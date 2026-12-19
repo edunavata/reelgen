@@ -1,0 +1,41 @@
+# Plan reelgen v2 (SPEC con arquitectura): 7 fases, un commit por fase
+
+Paro al final de cada fase para que pruebes. No toco nada hasta tu OK.
+
+## Fases
+1. Base: pyproject (uv, cu128), ruff, mypy estricto, pre-commit, config por capas (pydantic-settings), modelos, Protocols + registro, pipeline con huellas, CLI typer, `--dry-run` completo con fakes y montaje real portado de legacy. Incluye `errores.py`, `http.py` (httpx), `log.py` (rich), `costes.py`, `reel config`, `--formato` con un preset `curiosidad.toml`. CI en GitHub Actions.
+2. Guion: `llm/claude_cli.py` y `llm/openrouter.py`, plantilla Jinja2 con reglas inyectadas desde config, hash del prompt en meta, validación + 2 reintentos con errores concretos. Pruebo con 3 ideas.
+3. Voz: `tts/elevenlabs.py`, ffprobe, `atempo` hasta 1,15x, interfaz lista para timestamps.
+4. `transcribe/whisper.py` (turbo, CUDA), `palabras.json`, `subs.ass`, corrección con `difflib`.
+5. `images/openrouter.py`: 4 en paralelo, huella por escena, backoff en 429/5xx.
+6. Montaje: división de escenas >3,5 s, música, nvenc, `--revisar`, `--reanudar`, `--rehacer`, presets `top5` e `historia`.
+7. Tests pytest + integration marcados, README, un vídeo real.
+
+## Decisiones propias
+- La fase 1 es la grande: aquí invierto el tiempo, como pide la spec.
+- Dependencias a añadir: typer, pydantic-settings, httpx, rich, jinja2, soundfile.
+- Pipeline: ejecución en paralelo con hilos (no asyncio); Protocols síncronos.
+- Huella = sha256 de entradas + config relevante + hash de prompt, en `meta.json`.
+- Legacy intacto, solo referencia.
+
+## Dudas nuevas y pendientes
+- `--reanudar` y `--rehacer` ahora son casi redundantes con la caché por huella. Propongo mantenerlos como atajos: `--rehacer` borra huellas, `--reanudar` solo reejecuta.
+- Capa "preset de formato" va tras `config.toml` y antes de overrides por vídeo: ¿`--formato` se guarda en el `config.toml` del vídeo para reanudar igual? Propongo que sí.
+- Los presets `top5` e `historia` piden prompts distintos: ¿los escribo en fase 6 o solo `curiosidad` y los demás los añades tú? Propongo solo `curiosidad` más un `top5` mínimo.
+- mypy o pyright: elijo mypy estricto salvo que prefieras pyright.
+- Whisper/torch no tienen tipos: `ignore_missing_imports` para esos módulos.
+- Pendientes de antes: `aviso` opcional; escena 0 validada con límite del gancho (legacy tiene 15 palabras); total 85-100 palabras como error duro; fuente DejaVu por defecto; `--rehacer imagen:5` solo remonta.
+- Git: ¿commits en `master` (la principal es `main`)? ¿Hago repo de GitHub y CI, o solo el YAML?
+- Música: ¿pones tú los mp3 en `assets/musica/`?
+
+## Decisiones aprobadas
+- La huella de cada paso incluye una constante `VERSION` del paso y se calcula sobre el contenido de los artefactos, nunca sobre mtime.
+- `--reanudar` y `--rehacer` son atajos: `--rehacer <paso>` invalida la huella de ese paso; los dependientes caen por la caché.
+- `--formato` y los overrides de CLI que afecten al resultado se guardan en el `config.toml` del vídeo.
+- Presets: `curiosidad` en fase 1, `top5` mínimo en fase 6. `historia` lo hace el usuario.
+- mypy estricto; `ignore_missing_imports` solo para whisper.
+- `aviso`, `descripcion`, `hashtags` opcionales. Escena 0 máx. 12 palabras, resto 5-12. Total de palabras error duro, límites en config.
+- Con `aviso`: en TTY pregunta; no interactivo para por defecto (configurable).
+- Rama `main`. No se crea repo en GitHub; solo el YAML de CI.
+- Música: la aporta el usuario después; todo funciona sin ella.
+- Fase 1 puede tener varios commits; parada al final de la fase.
