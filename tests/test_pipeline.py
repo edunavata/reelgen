@@ -10,7 +10,7 @@ from reelgen import pipeline
 from reelgen.artefactos import escribir_atomico, hash_artefacto
 from reelgen.config import Secretos, cargar
 from reelgen.costes import Coste
-from reelgen.errores import ProviderError
+from reelgen.errores import ConfigError, ProviderError
 from reelgen.pasos.base import Contexto, Paso
 
 
@@ -161,3 +161,12 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
         "guion": "saltado", "voz": "saltado", "subtitulos": "saltado",
         "imagenes": "hecho", "montaje": "hecho",
     }  # fmt: skip
+
+
+def test_hasta_ejecuta_solo_lo_necesario(ctx: Contexto) -> None:
+    pasos: list[Paso] = [*cadena(), PasoFalso("z", ("idea.txt",), "z.txt")]
+    assert [p.nombre for p in pipeline.hasta_paso(pasos, "b")] == ["a", "b"]
+    estado = pipeline.ejecutar(ctx, pasos, hasta="b")
+    assert set(estado) == {"a", "b"} and not ctx.ruta("c.txt").exists()
+    with pytest.raises(ConfigError, match="'nope' desconocido"):
+        pipeline.ejecutar(ctx, pasos, hasta="nope")

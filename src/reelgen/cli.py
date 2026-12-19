@@ -57,6 +57,10 @@ def generar(
     formato: Formato = None,
     llm: Annotated[str | None, typer.Option(help="Backend del guion: claude u openrouter")] = None,
     dry_run: DryRun = False,
+    hasta: Annotated[
+        str | None,
+        typer.Option(help="Parar tras este paso: guion, voz, subtitulos, imagenes, montaje"),
+    ] = None,
     verboso: Annotated[bool, typer.Option("--verboso", "-v")] = False,
 ) -> None:
     """Genera un reel a partir de una idea."""
@@ -67,10 +71,14 @@ def generar(
         ctx = pipeline.contexto(
             carpeta, res.cfg, cargar_secretos(), interactivo=sys.stdin.isatty(), verboso=verboso
         )
-        pipeline.ejecutar(ctx)
+        pipeline.ejecutar(ctx, hasta=hasta)
     except ReelgenError as e:
         consola.print(f"[red]Error:[/red] {e}")
         raise typer.Exit(1) from e
+    if hasta and not (carpeta / "reel.mp4").exists():
+        consola.print(f"\n[bold green]Listo hasta '{hasta}':[/bold green] {carpeta}")
+        consola.print(f"coste {formatear(ctx.costes.total)}")
+        return
     guion = Guion.model_validate_json((carpeta / "guion.json").read_text(encoding="utf-8"))
     consola.print(f"\n[bold green]Listo:[/bold green] {carpeta / 'reel.mp4'}")
     consola.print(

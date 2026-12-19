@@ -70,9 +70,27 @@ def _ejecutar_uno(paso: Paso, ctx: Contexto) -> str:
     return "hecho"
 
 
-def ejecutar(ctx: Contexto, pasos: list[Paso] | None = None) -> dict[str, str]:
+def hasta_paso(pasos: list[Paso], destino: str) -> list[Paso]:
+    """El paso `destino` y todo lo que necesita (sus dependencias, de forma transitiva)."""
+    deps = dependencias(pasos)
+    if destino not in deps:
+        raise ConfigError(f"Paso '{destino}' desconocido. Pasos: {', '.join(deps)}")
+    pendientes, necesarios = [destino], set[str]()
+    while pendientes:
+        n = pendientes.pop()
+        if n not in necesarios:
+            necesarios.add(n)
+            pendientes.extend(deps[n])
+    return [p for p in pasos if p.nombre in necesarios]
+
+
+def ejecutar(
+    ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
+) -> dict[str, str]:
     """Ejecuta los pasos en cuanto sus dependencias terminan; los independientes van en paralelo."""
     pasos = pasos or PASOS
+    if hasta:
+        pasos = hasta_paso(pasos, hasta)
     deps = dependencias(pasos)
     por_nombre = {p.nombre: p for p in pasos}
     pendientes, hechos = set(por_nombre), set[str]()
