@@ -7,7 +7,7 @@ from pathlib import Path
 from . import ritmo
 from .artefactos import escribir_atomico, ficheros
 from .errores import ConfigError
-from .ffmpeg import correr, duracion
+from .ffmpeg import correr, duracion, fotogramas
 from .modelos import Edicion, Guion, Meta
 
 PIEZA_RE = re.compile(r"^(guion|voz|edicion|musica|imagen:(\d+))$")
@@ -87,6 +87,8 @@ def convertir_audio(archivo: Path, destino: Path) -> None:
 def convertir_imagen(archivo: Path, destino: Path, aspecto: str = "9:16") -> None:
     """Imagen -> PNG recortada (centrada, sin reescalar) a la proporcion de los reels."""
     archivo = _exigir_archivo(archivo)
+    if (n := fotogramas(archivo)) > 1:  # el montaje solo usa imagenes fijas
+        raise ConfigError(f"{archivo.name} es animada ({n} fotogramas): usa una imagen fija")
     w, h = (int(x) for x in aspecto.split(":"))
     tmp = destino.with_name(f".{destino.stem}.tmp.png")
     vf = f"crop='min(iw,ih*{w}/{h})':'min(ih,iw*{h}/{w})'"

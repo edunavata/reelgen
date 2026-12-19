@@ -450,6 +450,11 @@ def test_usar_imagen_y_musica(home: Path, tmp_path: Path) -> None:
     assert (video(home) / "musica.mp3").exists() and d["reel.mp4"] != antes["reel.mp4"]
     assert d["img_02.png"] == antes["img_02.png"] and d["voz.mp3"] == antes["voz.mp3"]
     assert "manual" in runner.invoke(app, ["estado"]).output
+    gif = tmp_path / "animada.gif"
+    ffmpeg("-f", "lavfi", "-i", "testsrc=size=64x64:rate=5", "-frames:v", "3", str(gif))
+    r = runner.invoke(app, ["usar", "imagen:2", str(gif)])
+    assert r.exit_code != 0 and "animada (3 fotogramas)" in r.output, r.output
+    assert hashes(home)["img_02.png"] == d["img_02.png"]  # la anterior sigue
     assert (
         runner.invoke(app, ["soltar", "musica"]).exit_code == 0
         and not (video(home) / "musica.mp3").exists()

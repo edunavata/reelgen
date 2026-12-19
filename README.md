@@ -40,7 +40,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 |---|---|
 | `reel lista` | Tabla de videos: fecha, titulo, duracion, estado (completo / pendiente) y coste acumulado |
 | `reel estado [video]` | Tabla de piezas con su origen y estado, y coste estimado de lo pendiente |
-| `reel usar [video] voz\|imagen:N\|musica\|edicion <archivo>` | Mete una pieza tuya (audio a mp3, imagen recortada a 9:16, edicion.json validado) |
+| `reel usar [video] voz\|imagen:N\|musica\|edicion <archivo>` | Mete una pieza tuya (audio a mp3, imagen fija recortada a 9:16 (las animadas se rechazan), edicion.json validado) |
 | `reel fijar [video] guion\|voz\|edicion\|imagen:N` | Congela una pieza generada |
 | `reel soltar [video] <pieza>` | Vuelve a origen generado (una pieza manual se regenerara) |
 | `reel rehacer [video] <pieza>` | Regenera una pieza o un paso entero; si esta fijada o es manual pide confirmacion |

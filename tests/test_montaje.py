@@ -1,10 +1,14 @@
 """Montaje: planos, movimiento continuo, golpes de zoom y sonidos anclados a los eventos de la
 edicion, musica con ducking y limitador final."""
 
+import json
 import re
+import statistics
 import subprocess
 from pathlib import Path
+from typing import Any
 
+from movimiento import medir
 from reelgen.config import Config, MontajeCfg
 from reelgen.modelos import Edicion, Escena, EscenaEdicion, Evento, Palabra
 from reelgen.pasos.montaje import (
@@ -12,6 +16,7 @@ from reelgen.pasos.montaje import (
     Receta,
     Recursos,
     Sfx,
+    ancla,
     construir_comando,
     construir_receta,
     dividir_en_planos,
@@ -41,8 +46,13 @@ def edicion(*eventos: tuple[str, int], intensidad: str = "suave") -> Edicion:
     )
 
 
-def receta(ed: Edicion | None = None, res: Recursos | None = None, cfg: MontajeCfg | None = None):  # type: ignore[no-untyped-def]
-    p = pals()
+def receta(  # type: ignore[no-untyped-def]
+    ed: Edicion | None = None,
+    res: Recursos | None = None,
+    cfg: MontajeCfg | None = None,
+    cada: float = 0.4,
+):
+    p = pals(cada)
     return construir_receta(
         cfg or MontajeCfg(),
         ESCENAS,
@@ -60,10 +70,6 @@ def recursos_con(tmp_path: Path, musica: bool = True, **sfx: int) -> Recursos:
     for cat, n in sfx.items():
         res.sfx[cat] = [tmp_path / f"{cat}_{i}.wav" for i in range(n)]
     return res
-
-
-def filtro_de(cmd: list[str]) -> str:
-    return cmd[cmd.index("-filter_complex") + 1]
 
 
 def test_valores_por_defecto_sobrios() -> None:
@@ -99,44 +105,31 @@ def test_movimiento_continuo_dentro_de_una_escena() -> None:
     assert r.sfx == [] and r.golpes == []  # partir una escena nunca suena ni golpea
 
 
-def test_el_movimiento_viene_de_la_edicion() -> None:
-    cmd = construir_comando(MontajeCfg(), receta(), "o.mp4")
-    f = filtro_de(cmd)
-    assert "z='1+0.0600*" in f  # zoom_in suave
-    assert "z='1+0.0600*(1-" in f  # zoom_out
-    assert f.count("z='1.0900'") >= 3  # los paneos, con z = 1 + 1,5 x 0,06
-    assert "x='(iw-iw/zoom)*(1-(" in f and "y='(ih-ih/zoom)*(1-(" in f  # pan_izq y pan_arriba
-    assert "z='1':x='0':y='0'" in f  # fijo
-    media = filtro_de(construir_comando(MontajeCfg(), receta(edicion(intensidad="media")), "o.mp4"))
-    assert "z='1+0.0960*" in media  # media = 1,6 x suave
+def test_escena_sin_fotogramas_no_desplaza_el_resto() -> None:
+    cfg = MontajeCfg()
+    trozos = dividir_en_planos([0.0, 2.0, 2.0, 5.0], 6.0, cfg)  # la escena 1 dura 0
+    assert [e for e, _, _ in trozos] == [0, 2, 3]
+    assert [f0 for _, f0, _ in trozos] == [0, 60, 150]
+    assert sum(fr for _, _, fr in trozos) == round(6.0 * cfg.fps)  # ni un fotograma de mas
 
 
-def test_golpe_de_zoom_solo_en_los_eventos() -> None:
-    p = pals()
-    r = receta(edicion(("golpe_zoom", 10), ("golpe_zoom", 30)))
-    assert r.golpes == [p[10].ini, p[30].ini]
-    f = filtro_de(construir_comando(MontajeCfg(), r, "o.mp4"))
-    assert "eval=frame" in f and f.count("between(t,") == 2 * 2  # en ancho y en alto
-    assert "1+0.04*(" in f  # +4 %
-    a = p[10].ini
-    assert f"between(t,{a - 0.1:.3f},{a + 0.3:.3f})" in f and "cos(" in f  # 0,4 s, suave
-    assert "eval=frame" not in filtro_de(construir_comando(MontajeCfg(), receta(), "o.mp4"))
-    sin = receta(edicion(("golpe_zoom", 10)), cfg=MontajeCfg(punch=False))
-    assert sin.golpes == []
-
-
-def test_sonidos_anclados_a_eventos_y_volumenes_bajos(tmp_path: Path) -> None:
-    p, cfg = pals(), MontajeCfg()
-    ed = edicion(("whoosh", 7), ("pop", 20), ("transicion", 21 + 6), ("whoosh", 40))
-    r = receta(ed, recursos_con(tmp_path, musica=False, whoosh=2, pop=1, transicion=1))
-    assert [(Path(s.archivo).name.split("_")[0], s.t, s.vol) for s in r.sfx] == [
-        ("whoosh", p[7].ini, cfg.vol_whoosh),
-        ("pop", p[20].ini, cfg.vol_pop),
-        ("transicion", p[27].ini, cfg.vol_transicion),
-        ("whoosh", p[40].ini, cfg.vol_whoosh),
-    ]
-    f = filtro_de(construir_comando(cfg, r, "o.mp4"))
-    assert f.count("adelay=") == 4 and "amix=inputs=5:" in f  # voz + 4 sonidos, no uno por plano
+def test_el_encuadre_de_una_escena_no_depende_de_las_demas() -> None:
+    r = receta()
+    assert all((p.ax, p.ay) == ancla(1, p.escena) for p in r.planos)
+    otro = construir_receta(
+        MontajeCfg(),
+        ESCENAS[:3],
+        edicion(intensidad="media"),
+        pals(),
+        IMGS[:3],
+        20.0,
+        1,
+        Recursos(),
+    )
+    assert {p.escena: (p.ax, p.ay) for p in otro.planos} == {
+        p.escena: (p.ax, p.ay) for p in r.planos if p.escena < 3
+    }
+    assert len({ancla(s, e) for s in range(20) for e in range(6)}) > 1  # varia con semilla y escena
 
 
 def test_transicion_sin_assets_suena_como_whoosh(tmp_path: Path) -> None:
@@ -145,54 +138,6 @@ def test_transicion_sin_assets_suena_como_whoosh(tmp_path: Path) -> None:
         0
     ].vol == MontajeCfg().vol_whoosh
     assert receta(edicion(("transicion", 27)), recursos_con(tmp_path, musica=False)).sfx == []
-
-
-def test_sfx_desactivado_o_sin_ficheros_funciona_igual(tmp_path: Path) -> None:
-    ed = edicion(("whoosh", 7), ("pop", 20))
-    assert receta(ed, recursos_con(tmp_path, whoosh=1, pop=1), MontajeCfg(sfx=False)).sfx == []
-    r = receta(ed, Recursos())
-    assert r.sfx == [] and r.musica is None
-    assert "amix" not in " ".join(construir_comando(MontajeCfg(), r, "o.mp4"))
-
-
-def test_comando_basico_y_codec() -> None:
-    r = receta()
-    cmd = construir_comando(MontajeCfg(), r, "o.mp4")
-    assert cmd.count("-i") == len(r.planos) + 1 and cmd[-1] == "o.mp4"
-    f = filtro_de(cmd)
-    assert (
-        f"concat=n={len(r.planos)}" in f and "subtitles=subs.ass" in f and "loudnorm=I=-14.0" in f
-    )
-    assert "libx264" in cmd
-    nv = construir_comando(MontajeCfg(codec="h264_nvenc"), r, "o.mp4")
-    assert "h264_nvenc" in nv and "libx264" not in nv
-
-
-def test_musica_con_ducking_y_fundidos(tmp_path: Path) -> None:
-    cfg = MontajeCfg()
-    r = receta(res=recursos_con(tmp_path))
-    cmd = construir_comando(cfg, r, "o.mp4")
-    i = cmd.index("-stream_loop")
-    assert cmd[i : i + 4] == ["-stream_loop", "-1", "-i", str(tmp_path / "fondo.mp3")]
-    f = filtro_de(cmd)
-    assert "asplit=2[voz][vozsc]" in f and "sidechaincompress=threshold=0.04:ratio=4.0" in f
-    assert "afade=t=in:st=0:d=1.0" in f and f"afade=t=out:st={r.total - 2:.2f}:d=2.0" in f
-    assert "[voz][musd]amix=inputs=2:duration=longest:normalize=0,alimiter" in f
-    sin = construir_comando(
-        MontajeCfg(ducking=False),
-        receta(res=recursos_con(tmp_path), cfg=MontajeCfg(ducking=False)),
-        "o.mp4",
-    )
-    assert "sidechaincompress" not in filtro_de(sin)
-
-
-def test_limitador_final_siempre_y_al_final_de_la_mezcla(tmp_path: Path) -> None:
-    techo = 10 ** (-1.3 / 20)  # -1 dBTP con 0,3 dB de margen para el aac
-    for res in (Recursos(), recursos_con(tmp_path, whoosh=1)):
-        f = filtro_de(construir_comando(MontajeCfg(), receta(edicion(("whoosh", 7)), res), "o.mp4"))
-        m = re.search(r"(alimiter=[^\[;]+)\[aout\]", f)
-        assert m and f"limit={techo:.4f}" in m[1] and "level=disabled" in m[1]
-        assert f.count("alimiter") == 1 and f.endswith("[aout]")  # lo ultimo de la cadena de audio
 
 
 def test_listar_audio_por_prefijo(tmp_path: Path) -> None:
@@ -245,7 +190,7 @@ def test_pico_final_no_supera_menos_1_db(tmp_path: Path) -> None:
         generar_ass([Palabra(w="hola", ini=0, fin=1)], Config().subtitulos, cfg), encoding="utf-8"
     )
     receta = Receta(
-        planos=[Plano("img.png", 0, 0, 40, "fijo", 0.5, 0.5)],
+        planos=[Plano(imagen="img.png", escena=0, f0=0, frames=40, mov="fijo", ax=0.5, ay=0.5)],
         total=4.0,
         musica="musica.mp3",
         sfx=[Sfx("fx.wav", 0.5, 1.0), Sfx("fx.wav", 0.7, 1.0), Sfx("fx.wav", 0.9, 1.0)],
@@ -257,3 +202,168 @@ def test_pico_final_no_supera_menos_1_db(tmp_path: Path) -> None:
     picos = [float(x) for x in re.findall(r"Peak:\s+(-?[\d.]+) dBFS", log)]
     assert picos and max(picos) <= -1.0, log[-600:]
     assert float(re.findall(r"max_volume: (-?[\d.]+) dB", log)[-1]) <= -1.0
+
+
+# --- render real pequeno: se mide el resultado, no el texto del comando ----------------------------
+
+PEQ = MontajeCfg(ancho=360, alto=640, crf=30, preset="ultrafast")
+
+
+def _preparar(carpeta: Path, voz: str = "sine=frequency=100:duration=8") -> None:
+    """Imagenes con textura (para medir el movimiento), voz y subtitulos sin texto."""
+    _ff("-f", "lavfi", "-i", "nullsrc=s=720x1280,geq=lum='random(1)*255':cb=128:cr=128,gblur=sigma=3",
+        "-frames:v", "1", "img_01.png", cwd=carpeta)  # fmt: skip
+    for img in IMGS[1:]:
+        (carpeta / img).write_bytes((carpeta / IMGS[0]).read_bytes())
+    _ff("-f", "lavfi", "-i", voz, "-c:a", "libmp3lame", "voz.mp3", cwd=carpeta)
+    ass = generar_ass([Palabra(w="x", ini=0, fin=1)], Config().subtitulos, PEQ)
+    (carpeta / "subs.ass").write_text(
+        "".join(x for x in ass.splitlines(True) if not x.startswith("Dialogue:")), encoding="utf-8"
+    )
+
+
+def _montar(carpeta: Path, r: Receta, cfg: MontajeCfg = PEQ) -> Path:
+    _ff(*construir_comando(cfg, r, "o.mp4")[3:], cwd=carpeta)
+    return carpeta / "o.mp4"
+
+
+def _sonda(video: Path) -> dict[str, Any]:
+    r = subprocess.run(
+        ["ffprobe", "-v", "error", "-count_frames", "-show_streams", "-show_format", "-of", "json", str(video)],
+        capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    return json.loads(r.stdout)  # type: ignore[no-any-return]
+
+
+def _nivel(video: Path, ini: float, fin: float, filtro: str) -> float:
+    """RMS (dB) del audio entre `ini` y `fin` tras `filtro`."""
+    log = _ff("-i", str(video), "-af", f"atrim={ini}:{fin},{filtro},astats=measure_perchannel=none:measure_overall=RMS_level",
+              "-f", "null", "-", cwd=video.parent)  # fmt: skip
+    v = re.findall(r"RMS level dB: (-?[\d.]+|-inf)", log)[-1]
+    return -200.0 if v == "-inf" else float(v)
+
+
+def _por_escena(r: Receta, video: Path) -> dict[int, tuple[float, ...]]:
+    """Mediana de (dx, dy, dz) por fotograma dentro de cada escena (sin el corte de entrada)."""
+    pasos = medir(video)
+    out = {}
+    for esc in sorted({p.escena for p in r.planos}):
+        ps = [p for p in r.planos if p.escena == esc]
+        ini, fin = ps[0].f0, ps[-1].f0 + ps[-1].frames
+        m = pasos[ini : min(fin - 1, len(pasos))]  # pasos[i]: fotograma i -> i+1
+        out[esc] = tuple(statistics.median(getattr(x, c) for x in m) for c in ("dx", "dy", "dz"))
+    return out
+
+
+def test_cada_movimiento_mueve_la_camara_como_dice(tmp_path: Path) -> None:
+    _preparar(tmp_path)
+    r = receta(cfg=PEQ, cada=0.15)  # MOVS: zoom_in, pan_der, zoom_out, pan_izq, pan_arriba, fijo
+    m = _por_escena(r, _montar(tmp_path, r))
+    zin, pder, zout, pizq, parr, fijo = (m[i] for i in range(6))
+    assert zin[2] > 0.001 and zout[2] < -0.001  # acerca / aleja
+    assert pder[0] < -0.5 and pizq[0] > 0.5  # la camara va a la derecha: la imagen, a la izquierda
+    assert parr[1] > 0.5  # la camara sube: la imagen baja
+    assert all(abs(dz) < 0.0005 for _, _, dz in (pder, pizq, parr))  # los paneos no hacen zoom
+    assert abs(pder[1]) < 0.2 and abs(parr[0]) < 0.2  # ni se salen de su eje
+    assert max(abs(v) for v in fijo[:2]) < 0.1 and abs(fijo[2]) < 0.0002
+
+    media = receta(edicion(intensidad="media"), cfg=PEQ, cada=0.15)
+    zin_media = _por_escena(media, _montar(tmp_path, media))[0][2]
+    assert 1.3 < zin_media / zin[2] < 1.9  # media = 1,6 x suave
+
+
+def test_golpe_de_zoom_entra_y_sale_suave(tmp_path: Path) -> None:
+    _preparar(tmp_path)
+    p = pals(0.15)
+    quietas = Edicion(
+        escenas=[
+            EscenaEdicion(escena=i + 1, movimiento="fijo", intensidad="suave") for i in range(6)
+        ],
+        eventos=[Evento(tipo="golpe_zoom", palabra=10, motivo="prueba")],
+    )
+    r = receta(quietas, cfg=PEQ, cada=0.15)
+    assert r.golpes == [p[10].ini]
+    escala, curva = 1.0, []
+    for paso in medir(_montar(tmp_path, r)):
+        escala *= 1 + paso.dz
+        curva.append((paso.t, escala, paso.dz))
+    t_pico, pico, _ = max(curva, key=lambda c: c[1])
+    assert 1.03 < pico < 1.05  # +4 %
+    assert abs(t_pico - (p[10].ini + 0.1)) < 0.07  # pico poco despues de la palabra
+    fuera = [e for t, e, _ in curva if t < p[10].ini - 0.12 or t > p[10].ini + 0.35]
+    assert all(abs(e - 1) < 0.003 for e in fuera)  # antes y despues, la escala de siempre
+    assert max(abs(dz) for _, _, dz in curva) < 0.015  # ningun fotograma salta
+    assert receta(quietas, cfg=MontajeCfg(punch=False), cada=0.15).golpes == []
+
+
+def test_sonidos_suenan_en_sus_eventos(tmp_path: Path) -> None:
+    _preparar(tmp_path)
+    res = recursos_con(tmp_path, musica=False, whoosh=2, pop=1, transicion=1)
+    for archivos in res.sfx.values():
+        for a in archivos:
+            _ff("-f", "lavfi", "-i", "sine=frequency=2000:duration=0.1", str(a), cwd=tmp_path)
+    p, cfg = pals(0.15), PEQ
+    ed = edicion(("whoosh", 7), ("pop", 20), ("transicion", 27), ("whoosh", 40))
+    r = receta(ed, res, cfg=cfg, cada=0.15)
+    assert [(Path(s.archivo).name.split("_")[0], s.vol) for s in r.sfx] == [
+        ("whoosh", cfg.vol_whoosh), ("pop", cfg.vol_pop),
+        ("transicion", cfg.vol_transicion), ("whoosh", cfg.vol_whoosh),
+    ]  # fmt: skip
+    video = _montar(tmp_path, r)
+    log = _ff("-i", str(video), "-af", f"{AGUDOS},silencedetect=noise=-55dB:d=0.05",
+              "-f", "null", "-", cwd=tmp_path)  # fmt: skip
+    finales = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)]
+    inicios = [t for t in finales if t < r.total - 0.1]  # el ultimo es el final del fichero
+    esperados = [p[i].ini for i in (7, 20, 27, 40)]
+    assert len(inicios) == 4, log[-800:]  # uno por evento, ninguno por plano
+    assert all(abs(a - b) < 0.03 for a, b in zip(inicios, esperados, strict=True)), inicios
+
+
+def test_sin_efectos_ni_musica_solo_suena_la_voz(tmp_path: Path) -> None:
+    ed = edicion(("whoosh", 7), ("pop", 20))
+    assert receta(ed, recursos_con(tmp_path, whoosh=1, pop=1), MontajeCfg(sfx=False)).sfx == []
+    _preparar(tmp_path)
+    r = receta(ed, Recursos(), cfg=PEQ, cada=0.15)
+    assert r.sfx == [] and r.musica is None
+    video = _montar(tmp_path, r)
+    assert _nivel(video, 0.5, 5.0, "volume=1") > -30  # la voz suena
+    assert _nivel(video, 0.5, 5.0, AGUDOS) < -60  # y nada mas
+
+
+def test_salida_con_el_formato_pedido(tmp_path: Path) -> None:
+    _preparar(tmp_path)
+    r = receta(cfg=PEQ, cada=0.15)
+    s = _sonda(_montar(tmp_path, r))
+    v = next(x for x in s["streams"] if x["codec_type"] == "video")
+    a = next(x for x in s["streams"] if x["codec_type"] == "audio")
+    assert (v["codec_name"], v["width"], v["height"], v["pix_fmt"]) == ("h264", 360, 640, "yuv420p")
+    assert v["r_frame_rate"] == "30/1"
+    assert abs(int(v["nb_read_frames"]) - r.total * 30) <= 1  # ni sobran ni faltan fotogramas
+    assert (a["codec_name"], a["sample_rate"]) == ("aac", "48000")
+    assert abs(float(s["format"]["duration"]) - r.total) < 0.05
+    nv = construir_comando(MontajeCfg(codec="h264_nvenc"), r, "o.mp4")  # sin GPU en CI
+    assert nv[nv.index("-c:v") + 1] == "h264_nvenc"
+
+
+def test_musica_en_bucle_con_ducking_y_fundidos(tmp_path: Path) -> None:
+    # voz a 1 kHz solo entre 2 y 3,5 s (el ruido del aac con voz taparia el fundido de entrada);
+    # musica de 200 Hz mas corta que el video
+    _preparar(tmp_path, voz="sine=frequency=1000:duration=1.5,adelay=2000:all=1,apad=whole_dur=8")
+    _ff("-f", "lavfi", "-i", "sine=frequency=200:duration=2.5", "-c:a", "libmp3lame", "musica.mp3",
+        cwd=tmp_path)  # fmt: skip
+    plano = Plano(imagen="img_01.png", escena=0, f0=0, frames=240, mov="fijo", ax=0.5, ay=0.5)
+    r = Receta(planos=[plano], total=8.0, musica="musica.mp3")
+
+    video = _montar(tmp_path, r)
+    libre = _nivel(video, 4.2, 5.2, GRAVES)  # tras el bucle y sin voz
+    assert libre > -60  # el bucle sigue sonando pasado el final del fichero
+    assert libre - _nivel(video, 2.6, 3.4, GRAVES) > 3  # baja mientras habla la voz
+    assert _nivel(video, 0.0, 0.15, GRAVES) < libre - 10  # fundido de entrada
+    assert _nivel(video, 7.7, 8.0, GRAVES) < libre - 6  # fundido de salida
+
+    sin = _montar(tmp_path, r, PEQ.model_copy(update={"ducking": False}))
+    assert abs(_nivel(sin, 4.2, 5.2, GRAVES) - _nivel(sin, 2.6, 3.4, GRAVES)) < 1.5
+
+
+AGUDOS = "highpass=f=1500,highpass=f=1500,highpass=f=1500"  # solo los efectos (2 kHz)
+GRAVES = "lowpass=f=300,lowpass=f=300,lowpass=f=300"  # solo la musica (200 Hz)

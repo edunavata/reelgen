@@ -84,7 +84,7 @@ Si el JSON no valida o incumple las reglas de abajo, se reintenta hasta 2 veces 
 
 Parte de `legacy/montaje.py` (zoompan alterno, concat, subtitulos quemados, loudnorm a -14 LUFS, musica opcional) con estas mejoras:
 
-- **Escenas largas:** si una escena supera 3,5 s en pantalla, divide su imagen en 2 planos con distinto zoom o encuadre, para que nunca haya mas de ~3 s sin cambio visual.
+- **Escenas largas:** ningun plano dura mas de `plano_max_s` (3 s): una escena mas larga se parte en planos que continuan el mismo movimiento de camara sin saltos (mismo encuadre, el recorrido sigue donde lo dejo el plano anterior). Cambiar el zoom o el encuadre entre planos de la misma imagen se ve como un salto, no como un corte; el cambio visual dentro de una escena larga llegara con el parallax por plano (ver PLAN.md).
 - Musica opcional: si existe `assets/musica/*.mp3`, elige una (o la indicada con `--musica`) y la mezcla a volumen bajo.
 - Codificacion `libx264 -preset veryfast -crf 20`, con `h264_nvenc` como opcion en config.
 

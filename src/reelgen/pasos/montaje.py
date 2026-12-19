@@ -32,7 +32,7 @@ def inicios_de_escena(textos: list[str], pals: list[Palabra]) -> list[float]:
 # --- receta: que se monta (puro y determinista) ---------------------------------------------
 
 
-@dataclass
+@dataclass(kw_only=True)
 class Plano:
     imagen: str
     escena: int  # indice desde 0
@@ -106,17 +106,27 @@ def dividir_en_planos(
     """(escena, frame inicial, frames) de cada plano. Ninguno dura mas de `plano_max_s`.
 
     Los limites se redondean de forma acumulada: no hay deriva entre video, subtitulos y sonido.
+    Una escena sin fotogramas (empieza a la vez que la siguiente) no tiene plano: alargarla a un
+    fotograma desplazaria todo lo posterior.
     """
     fps = cfg.fps
     bordes = [round(t * fps) for t in inicios] + [round(total * fps)]
     out: list[tuple[int, int, int]] = []
     for i in range(len(inicios)):
         f0, f1 = bordes[i], bordes[i + 1]
-        dur = max(1, f1 - f0)
+        dur = f1 - f0
+        if dur <= 0:
+            continue
         n = min(dur, max(1, math.ceil(dur / fps / cfg.plano_max_s - 1e-9)))
         cortes = [f0 + round(dur * k / n) for k in range(n + 1)]
-        out += [(i, cortes[k], max(1, cortes[k + 1] - cortes[k])) for k in range(n)]
+        out += [(i, cortes[k], cortes[k + 1] - cortes[k]) for k in range(n)]
     return out
+
+
+def ancla(seed: int, escena: int) -> tuple[float, float]:
+    """Encuadre de una escena: solo depende de la semilla y del indice (no del resto del video)."""
+    rng = random.Random(f"{seed}:{escena}")
+    return rng.choice((0.35, 0.5, 0.65)), rng.choice((0.4, 0.5, 0.6))
 
 
 def construir_receta(
@@ -134,7 +144,6 @@ def construir_receta(
     sin efecto de sonido. Los efectos salen solo de los eventos de la edicion."""
     inicios = inicios_de_escena([e.texto for e in escenas], pals)
     trozos = dividir_en_planos(inicios, total, cfg)
-    rng = random.Random(seed)
     movs = {e.escena - 1: e for e in edicion.escenas}
     planos: list[Plano] = []
     for esc in range(len(escenas)):
@@ -142,12 +151,25 @@ def construir_receta(
         e = movs.get(esc)
         mov = e.movimiento if e else "fijo"
         fuerza = FUERZA_MEDIA if e and e.intensidad == "media" else 1.0
-        ax, ay = rng.choice((0.35, 0.5, 0.65)), rng.choice((0.4, 0.5, 0.6))
+        ax, ay = ancla(seed, esc)
         suma, acum = sum(fr for _, _, fr in propios), 0
         for _, f0, fr in propios:
             p0, p1 = acum / suma, (acum + fr) / suma
             acum += fr
-            planos.append(Plano(imagenes[esc], esc, f0, fr, mov, ax, ay, p0, p1, fuerza))
+            planos.append(
+                Plano(
+                    imagen=imagenes[esc],
+                    escena=esc,
+                    f0=f0,
+                    frames=fr,
+                    mov=mov,
+                    ax=ax,
+                    ay=ay,
+                    p0=p0,
+                    p1=p1,
+                    fuerza=fuerza,
+                )
+            )
     receta = Receta(planos, total, musica=str(res.musica) if res.musica else None)
     evs = [v for v in edicion.eventos if v.palabra < len(pals) and pals[v.palabra].ini < total]
     if cfg.punch:
@@ -235,8 +257,9 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
     # --- video ---
     filtros = []
     for k, p in enumerate(ps):
+        # trim: una imagen animada daria `d` fotogramas por cada uno suyo y desplazaria el concat
         filtros.append(
-            f"[{k}:v]scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
+            f"[{k}:v]trim=end_frame=1,scale={w * 2}:{h * 2}:force_original_aspect_ratio=increase,crop={w * 2}:{h * 2},"
             f"zoompan={_zoompan(p, cfg)}:d={p.frames}:s={w}x{h}:fps={fps},setsar=1[v{k}]"
         )
     cadena = f"{''.join(f'[v{k}]' for k in range(n))}concat=n={n}:v=1:a=0"
@@ -300,7 +323,7 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
 
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 5
+    version = 6
     entradas = (
         "guion.json",
         "voz.mp3",
