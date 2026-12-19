@@ -72,6 +72,42 @@ def rango_reenganche(n_escenas: int) -> tuple[int, int]:
     return validas[0], validas[-1]
 
 
+def indices_de_escena(textos: list[str], n_palabras: int) -> list[int]:
+    """Indice (en palabras.json) de la primera palabra de cada escena.
+
+    Si el texto no coincide palabra a palabra con la transcripcion, se mapea por proporcion.
+    """
+    total = sum(palabras(t) for t in textos)
+    out, k = [], 0
+    for t in textos:
+        out.append(min(round(k * n_palabras / total), n_palabras - 1))
+        k += palabras(t)
+    out[0] = 0
+    return out
+
+
+MOVIMIENTOS = ("zoom_in", "zoom_out", "pan_izq", "pan_der", "pan_arriba", "fijo")
+
+
+class EscenaEdicion(BaseModel):
+    escena: int  # desde 1
+    movimiento: Literal["zoom_in", "zoom_out", "pan_izq", "pan_der", "pan_arriba", "fijo"]
+    intensidad: Literal["suave", "media"] = "suave"
+
+
+class Evento(BaseModel):
+    tipo: Literal["golpe_zoom", "pop", "whoosh", "transicion"]
+    palabra: int = Field(ge=0)  # indice en palabras.json
+    motivo: str = Field(min_length=5)  # obligatorio: cada efecto tiene intencion
+
+
+class Edicion(BaseModel):
+    """Contenido de `edicion.json`: movimiento por escena y efectos anclados a palabras."""
+
+    escenas: list[EscenaEdicion]
+    eventos: list[Evento] = []
+
+
 def errores_de_guion(g: Guion, r: "GuionCfg", wps: float | None = None) -> list[str]:
     """Reglas del guion. Los mensajes se devuelven tal cual al LLM en los reintentos."""
     e: list[str] = []

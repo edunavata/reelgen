@@ -70,6 +70,8 @@ class FakeLLM:
         pass
 
     def completar(self, sistema: str, usuario: str) -> Completado:
+        if usuario.lstrip().startswith("{") and '"tarea": "edicion"' in usuario:
+            return Completado(texto=self._edicion(usuario), coste=Coste())
         guion = {
             "titulo": usuario.strip()[:60] or "Guion de prueba",
             "titular": "TRES CORAZONES",
@@ -81,3 +83,37 @@ class FakeLLM:
             "hashtags": ["#curiosidades"],
         }
         return Completado(texto=json.dumps(guion, ensure_ascii=False), coste=Coste())
+
+    @staticmethod
+    def _edicion(usuario: str) -> str:
+        """Edicion valida y sobria: re-enganche, un whoosh y un golpe de zoom, solo si respetan el
+        inicio libre y la separacion minima (leidos de la propia entrada)."""
+        datos, _ = json.JSONDecoder().raw_decode(usuario)  # tras un error, hay texto detras
+        escenas, pals, pres = datos["escenas"], datos["palabras"], datos["presupuestos"]
+        movs = ["zoom_in", "pan_der", "zoom_out", "pan_izq", "pan_arriba"]
+        eventos: list[dict[str, object]] = []
+
+        def poner(tipo: str, palabra: int, motivo: str) -> None:
+            t = pals[palabra][2]
+            libres = all(
+                abs(t - pals[v["palabra"]][2]) >= pres["separacion_min_s"] for v in eventos
+            )
+            if t >= pres["inicio_libre_s"] and libres:
+                eventos.append({"tipo": tipo, "palabra": palabra, "motivo": motivo})
+
+        rg = datos["reenganche"]
+        if 1 < rg <= len(escenas):
+            poner("transicion", escenas[rg - 1]["palabra_inicio"], "re-enganche de la mitad")
+        if len(escenas) > 3 and rg != 3:
+            poner("whoosh", escenas[2]["palabra_inicio"], "primer giro del guion")
+        poner("golpe_zoom", len(pals) - 8, "revelacion final del reel")
+        return json.dumps(
+            {
+                "escenas": [
+                    {"escena": e["escena"], "movimiento": movs[i % 5], "intensidad": "suave"}
+                    for i, e in enumerate(escenas)
+                ],
+                "eventos": sorted(eventos, key=lambda v: v["palabra"]),
+            },
+            ensure_ascii=False,
+        )

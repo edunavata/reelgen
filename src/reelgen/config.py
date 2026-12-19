@@ -91,11 +91,28 @@ class ImagenesCfg(_Seccion):
     reintentos: int = 4
 
 
+class EdicionCfg(_Seccion):
+    """Editor: decide movimientos y efectos (edicion.json). `sobrio` = solo reglas, sin LLM."""
+
+    modo: Literal["llm", "sobrio"] = "llm"
+    proveedor: str = "claude"
+    modelo: str = "sonnet"
+    modelo_openrouter: str = "anthropic/claude-sonnet-4.5"
+    prompt: str = "edicion.md"
+    reintentos: int = 2
+    golpe_zoom_max: int = 3
+    pop_max: int = 3
+    whoosh_max: int = 4
+    transicion_max: int = 1
+    separacion_min_s: float = 3.0  # entre eventos (salvo golpe de zoom + pop del climax)
+    inicio_libre_s: float = 0.5  # sin efectos al principio, solo el titular
+
+
 class MontajeCfg(_Seccion):
     ancho: int = 1080
     alto: int = 1920
     fps: int = 30
-    zoom: float = 0.12
+    zoom: float = 0.06  # amplitud base del movimiento de camara
     escena_larga_s: float = 3.5
     codec: Literal["libx264", "h264_nvenc"] = "libx264"
     preset: str = "veryfast"
@@ -103,25 +120,28 @@ class MontajeCfg(_Seccion):
     crf: int = 20
     lufs: float = -14.0
     cola_s: float = 0.5  # silencio final tras la voz
-    plano_max_s: float = 2.5  # ningun plano dura mas: las escenas largas se dividen
+    plano_max_s: float = 3.0  # ningun plano dura mas: las escenas largas se dividen
     semilla: int | None = None  # None: derivada de la idea (reproducible)
     punch: bool = True  # golpe de zoom en las palabras de enfasis
-    punch_s: float = 0.15
-    punch_zoom: float = 0.08
+    punch_s: float = 0.12
+    punch_zoom: float = 0.04
     titular: bool = True
     titular_s: float = 1.5
     barra_progreso: bool = True
     barra_altura: int = 12
     musica: bool = True  # sin musica.mp3 en el video, una aleatoria de assets/musica/
-    vol_musica: float = 0.18
+    vol_musica: float = 0.15
+    techo_db: float = -1.0  # limitador final de toda la mezcla (dBTP)
     ducking: bool = True
     ducking_ratio: float = 4.0
     musica_fade_in_s: float = 1.0
     musica_fade_out_s: float = 2.0
-    sfx: bool = True  # assets/sfx/: whoosh_* en cada corte, pop_* en cada enfasis, transicion_* en el re-enganche
-    vol_whoosh: float = 0.35
-    vol_pop: float = 0.30
-    vol_transicion: float = 0.25
+    sfx: bool = (
+        True  # assets/sfx/: whoosh_*, pop_* y transicion_* segun los eventos de edicion.json
+    )
+    vol_whoosh: float = 0.18
+    vol_pop: float = 0.15
+    vol_transicion: float = 0.15
 
 
 class CliCfg(_Seccion):
@@ -149,6 +169,7 @@ class Config(BaseSettings):
     voz: VozCfg = VozCfg()
     subtitulos: SubtitulosCfg = SubtitulosCfg()
     imagenes: ImagenesCfg = ImagenesCfg()
+    edicion: EdicionCfg = EdicionCfg()
     montaje: MontajeCfg = MontajeCfg()
     precios: PreciosCfg = PreciosCfg()
     cli: CliCfg = CliCfg()

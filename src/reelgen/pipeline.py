@@ -18,6 +18,7 @@ from .http import Http
 from .log import configurar
 from .modelos import Meta, PasoMeta
 from .pasos.base import Contexto, Paso
+from .pasos.edicion import PasoEdicion
 from .pasos.guion import PasoGuion
 from .pasos.imagenes import PasoImagenes
 from .pasos.montaje import PasoMontaje
@@ -25,7 +26,14 @@ from .pasos.subtitulos import PasoSubtitulos
 from .pasos.voz import GuionLargo, PasoVoz
 
 # El pipeline se declara aqui, en un solo sitio. El orden de ejecucion sale de entradas/salidas.
-PASOS: list[Paso] = [PasoGuion(), PasoVoz(), PasoSubtitulos(), PasoImagenes(), PasoMontaje()]
+PASOS: list[Paso] = [
+    PasoGuion(),
+    PasoVoz(),
+    PasoSubtitulos(),
+    PasoEdicion(),
+    PasoImagenes(),
+    PasoMontaje(),
+]
 
 
 def dependencias(pasos: list[Paso]) -> dict[str, set[str]]:

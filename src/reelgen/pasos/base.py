@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
 
-from ..artefactos import escribir_atomico, existe, hash_artefacto
+from ..artefactos import escribir_atomico, existe, hash_artefacto, sha
 from ..config import Config, Secretos
 from ..costes import Acumulador, Coste
 from ..http import Http
@@ -31,13 +31,16 @@ class Contexto:
     def ruta(self, nombre: str) -> Path:
         return self.carpeta / nombre
 
-    def proveedor(self, capacidad: str, nombre: str) -> Any:
-        """Resuelve (y cachea) el proveedor de una capacidad a partir de la config."""
+    def proveedor(self, capacidad: str, nombre: str, cfg: Config | None = None) -> Any:
+        """Resuelve (y cachea) el proveedor de una capacidad a partir de la config.
+
+        `cfg` permite a un paso darle otra config (el editor usa su propio modelo de LLM).
+        """
         with self.lock:
-            clave = (capacidad, nombre)
+            clave = (capacidad, nombre if cfg is None else nombre + "/propia")
             if clave not in self._proveedores:
                 self._proveedores[clave] = crear(
-                    capacidad, nombre, cfg=self.cfg, secretos=self.secretos, http=self.http
+                    capacidad, nombre, cfg=cfg or self.cfg, secretos=self.secretos, http=self.http
                 )
             return self._proveedores[clave]
 
@@ -48,6 +51,13 @@ class Contexto:
         with self.lock:
             self.meta.coste_total_usd = round(self.coste_previo + self.costes.total, 4)
             escribir_atomico(self.ruta("meta.json"), self.meta.model_dump_json(indent=2))
+
+
+def semilla_de(ctx: Contexto) -> int:
+    """Semilla del video: la de config o, si no, derivada de la idea (reproducible)."""
+    if ctx.cfg.montaje.semilla is not None:
+        return ctx.cfg.montaje.semilla
+    return int(sha(ctx.ruta("idea.txt").read_text(encoding="utf-8").strip())[:8], 16)
 
 
 class Paso:

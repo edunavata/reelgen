@@ -136,7 +136,7 @@ def test_hash_por_contenido(tmp_path: Path) -> None:
 
 
 def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
-    cli = {s: {"proveedor": "fake"} for s in ("guion", "voz", "subtitulos", "imagenes")}
+    cli = {s: {"proveedor": "fake"} for s in ("guion", "voz", "subtitulos", "edicion", "imagenes")}
     carpeta = pipeline.nueva_carpeta("los pulpos tienen tres corazones", cli, base=tmp_path)
     res = cargar(cli=cli, carpeta_video=carpeta)
     ctx = pipeline.contexto(carpeta, res.cfg, Secretos(), interactivo=False, verboso=False)
@@ -145,7 +145,7 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
     assert len(list(carpeta.glob("img_*.png"))) == 10
     assert 'proveedor = "fake"' in (carpeta / "config.toml").read_text()
     meta = json.loads((carpeta / "meta.json").read_text())
-    assert set(meta["pasos"]) == {"guion", "voz", "subtitulos", "imagenes", "montaje"}
+    assert set(meta["pasos"]) == {"guion", "voz", "subtitulos", "edicion", "imagenes", "montaje"}
     assert meta["prompt_guion"]
 
     # editar el prompt de la escena 5 regenera solo esa imagen y remonta
@@ -158,7 +158,7 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
     cambiadas = [p.name for p in carpeta.glob("img_*.png") if p.stat().st_mtime_ns != antes[p.name]]
     assert cambiadas == ["img_05.png"]
     assert estado == {
-        "guion": "saltado", "voz": "saltado", "subtitulos": "saltado",
+        "guion": "saltado", "voz": "saltado", "subtitulos": "saltado", "edicion": "saltado",
         "imagenes": "hecho", "montaje": "hecho",
     }  # fmt: skip
 

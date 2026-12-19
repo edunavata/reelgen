@@ -268,7 +268,7 @@ def test_coste_estimado_con_proveedores_reales(tmp_path: Path) -> None:
     (tmp_path / "idea.txt").write_text("idea")
     ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
     plan = pipeline.calcular_plan(ctx)
-    assert plan.pasos == ["guion", "voz", "subtitulos", "imagenes", "montaje"]
+    assert plan.pasos == ["guion", "voz", "subtitulos", "edicion", "imagenes", "montaje"]
     # voz: 27,5 s (media de 25-30) * 2,9 pal/s * 6,3 car/pal = 502 car * 0,18/1000; imagenes: 10 * 0,039
     assert plan.coste_usd == pytest.approx(502 * 0.18 / 1000 + 10 * 0.039, rel=0.02)
     assert plan.coste_usd > Config().cli.confirmar_si_coste_usd
@@ -316,10 +316,12 @@ def test_fijar_y_estado_y_soltar(home: Path) -> None:
 
 
 def test_soltar_pieza_fijada_no_regenera(home: Path) -> None:
-    runner.invoke(app, ["fijar", "voz"])
-    antes = hashes(home)
+    assert runner.invoke(app, ["fijar", "voz"]).exit_code == 0
+    assert meta(home).origen == {"voz": "fijado"}
+    antes = hashes(home) | {"meta.json": ""}
     r = runner.invoke(app, ["soltar", "voz"])
-    assert r.exit_code == 0 and "Todo al dia" in r.output and hashes(home) == antes
+    assert r.exit_code == 0 and "Todo al dia" in r.output
+    assert meta(home).origen == {} and hashes(home) | {"meta.json": ""} == antes  # nada se regenera
 
 
 def test_errores_en_una_linea_y_traceback_con_debug(home: Path) -> None:

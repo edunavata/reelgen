@@ -17,7 +17,7 @@ La voz: la API gratuita de ElevenLabs no admite voces de la libreria (error 402)
 
 ```bash
 reel "los pulpos tienen tres corazones"       # todo automatico
-reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, imagenes, montaje)
+reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, edicion, imagenes, montaje)
 reel "idea" --llm openrouter --formato top5   # otro backend de guion / otro preset
 reel config                                   # config final y de que capa viene cada valor
 ```
@@ -40,8 +40,8 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 |---|---|
 | `reel lista` | Tabla de videos: fecha, titulo, duracion, estado (completo / pendiente) y coste acumulado |
 | `reel estado [video]` | Tabla de piezas con su origen y estado, y coste estimado de lo pendiente |
-| `reel usar [video] voz\|imagen:N\|musica <archivo>` | Mete una pieza tuya (audio a mp3, imagen recortada a 9:16) |
-| `reel fijar [video] guion\|voz\|imagen:N` | Congela una pieza generada |
+| `reel usar [video] voz\|imagen:N\|musica\|edicion <archivo>` | Mete una pieza tuya (audio a mp3, imagen recortada a 9:16, edicion.json validado) |
+| `reel fijar [video] guion\|voz\|edicion\|imagen:N` | Congela una pieza generada |
 | `reel soltar [video] <pieza>` | Vuelve a origen generado (una pieza manual se regenerara) |
 | `reel rehacer [video] <pieza>` | Regenera una pieza o un paso entero; si esta fijada o es manual pide confirmacion |
 | `reel texto [video]` | Narracion lista para pegar |
@@ -62,11 +62,13 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Guion** (`prompts/curiosidad.md`, preset `top5` para cuenta atras 5 a 1): 25-30 s (`[guion] duracion_min_s/max_s`), `titular` de 2-5 palabras, 1-2 palabras de `enfasis` por escena (literales del texto, se validan) y un re-enganche obligatorio hacia la mitad (`reenganche`). Los limites de palabras salen de la duracion y del **ritmo medido** de tu voz: cada vez que se genera voz se guardan las palabras/s por `voice_id` en `estado.json` (local, fuera de git); con voz manual, por video. El paso guion usa el valor medido si existe.
 
-**Montaje** (`[montaje]`): ningun plano dura mas de `plano_max_s` (2,5; las escenas largas se parten en planos con distinto encuadre de la misma imagen); movimientos variados (zoom in/out, panoramica izq/der/arriba) sin repetir el mismo dos veces seguidas, deterministas con una semilla por video (`semilla` o derivada de la idea); golpe de zoom (`punch`, 0,15 s, +8 %) en cada palabra de enfasis; titular grande centrado ~1,5 s (`titular`); barra de progreso fina abajo (`barra_progreso`, `barra_altura`).
+**Edicion** (paso `edicion`, entre subtitulos y montaje; pieza `edicion.json`): decide el movimiento de camara de cada escena (`zoom_in`, `zoom_out`, `pan_izq`, `pan_der`, `pan_arriba`, `fijo`; `suave` o `media`) y los pocos efectos que marcan la estructura (gancho, re-enganche, revelacion, cierre). Los eventos (`golpe_zoom`, `pop`, `whoosh`, `transicion`) se anclan a un **indice de palabra** de `palabras.json` y llevan un `motivo` obligatorio (util para depurar). Lo hace un LLM propio (`[edicion] proveedor`/`modelo`, por defecto `claude`/`sonnet`, independiente de `[guion]`; prompt en `prompts/edicion.md`), con presupuestos duros validados en codigo: `golpe_zoom_max = 3`, `pop_max = 3`, `whoosh_max = 4`, `transicion_max = 1`, `separacion_min_s = 3.0` entre eventos, nada en los primeros `inicio_libre_s = 0.5`, y como mucho un momento con golpe de zoom y pop juntos (el climax); el whoosh solo en cambios de escena y la transicion en el re-enganche. Si no cumple, se reintenta 2 veces con los errores concretos; si sigue fallando, se usan las reglas sobrias con un aviso (el video no se bloquea). `[edicion] modo = "sobrio"` salta el LLM y usa solo las reglas: camara que no repite movimiento, re-enganche y pocos efectos repartidos. `reel usar edicion fichero.json` (se valida), `fijar`, `soltar` y `rehacer edicion` funcionan como con cualquier pieza. Su huella depende del texto del guion, de `palabras.json`, de la config de edicion y del hash del prompt.
+
+**Montaje** (`[montaje]`): ningun plano dura mas de `plano_max_s` (3,0); las escenas largas se parten en planos y el movimiento es continuo (el segundo plano sigue en la misma direccion con un ligero reencuadre, sin sonido); `zoom` base 0,06; golpe de zoom (`punch_s` 0,12 s, `punch_zoom` +4 %) solo en los eventos `golpe_zoom`; titular grande centrado ~1,5 s (`titular`); barra de progreso fina abajo (`barra_progreso`, `barra_altura`).
 
 **Subtitulos** (`[subtitulos]`): palabra que suena en `color_activo`; las de enfasis en `color_enfasis` (naranja) y `escala_enfasis` (125 %) cuando suenan.
 
-**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): una pista al azar con la semilla del video, o la tuya con `reel usar musica`; ducking real con `sidechaincompress` bajo la voz, fundido de entrada y salida. `assets/sfx/`: `whoosh_*` en cada corte, `pop_*` en cada palabra de enfasis y, si existe, `transicion_*` una vez y a poco volumen en el re-enganche de la mitad (en lugar del whoosh de ese corte). Volumenes en `vol_*`. Carpetas vacias: funciona igual, sin musica o sin efectos. Todo se activa/desactiva por config (`musica`, `ducking`, `sfx`, `punch`...) y entra en las huellas del montaje (cambiar un fichero de `assets/` rehace solo el montaje).
+**Sonido:** `assets/musica/` (mp3/wav/ogg/m4a/flac): una pista al azar con la semilla del video, o la tuya con `reel usar musica`; ducking real con `sidechaincompress` bajo la voz, fundido de entrada y salida. `assets/sfx/`: `whoosh_*`, `pop_*` y `transicion_*` suenan solo en los eventos de la edicion (una `transicion` sin ficheros `transicion_*` suena como whoosh), a volumenes bajos por defecto (`vol_*`). Toda la mezcla (voz, musica y efectos) pasa por un limitador final a `techo_db = -1.0` dBTP (con 0,3 dB de margen para el aac). Carpetas vacias: funciona igual, sin musica o sin efectos. Todo se activa/desactiva por config (`musica`, `ducking`, `sfx`, `punch`...) y entra en las huellas del montaje (cambiar un fichero de `assets/` rehace solo el montaje).
 
 ## Configuracion
 

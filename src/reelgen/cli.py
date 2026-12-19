@@ -21,7 +21,7 @@ from .ffmpeg import duracion
 from .modelos import Guion
 from .pasos.montaje import recursos
 
-CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "imagenes")
+CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "edicion", "imagenes")
 
 
 class GrupoPorDefecto(TyperGroup):
@@ -236,7 +236,7 @@ def _aplicar(ctx: Any, si: bool) -> None:
 def usar(
     args: Annotated[
         list[str] | None,
-        typer.Argument(metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | musica"),
+        typer.Argument(metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | musica | edicion"),
     ] = None,
     si: Si = False,
     debug: Debug = False,
@@ -259,7 +259,8 @@ def usar(
 @comando
 def fijar(
     args: Annotated[
-        list[str] | None, typer.Argument(metavar="[VIDEO] PIEZA", help="guion | voz | imagen:N")
+        list[str] | None,
+        typer.Argument(metavar="[VIDEO] PIEZA", help="guion | voz | edicion | imagen:N"),
     ] = None,
     si: Si = False,
     debug: Debug = False,

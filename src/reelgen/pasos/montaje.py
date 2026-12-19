@@ -17,29 +17,16 @@ from ..config import MontajeCfg, raiz
 from ..costes import Coste
 from ..errores import ProviderError
 from ..ffmpeg import correr, duracion
-from ..modelos import Escena, Palabra, palabras
-from .base import Contexto, Paso
+from ..modelos import Edicion, Escena, Evento, Palabra, indices_de_escena
+from .base import Contexto, Paso, semilla_de
 
-MOVIMIENTOS = ("zoom_in", "zoom_out", "pan_izq", "pan_der", "pan_arriba")
 EXT_AUDIO = (".mp3", ".wav", ".ogg", ".flac", ".m4a")
 CATEGORIAS_SFX = ("whoosh", "pop", "transicion")
 
 
 def inicios_de_escena(textos: list[str], pals: list[Palabra]) -> list[float]:
-    """Cada escena empieza cuando suena su primera palabra.
-
-    Si el texto no coincide palabra a palabra con la transcripcion, se mapea por proporcion:
-    palabra k del guion -> palabra k*Nw/Ns de la transcripcion.
-    """
-    n_guion = sum(palabras(t) for t in textos)
-    n_pal = len(pals)
-    inicios, k = [], 0
-    for t in textos:
-        j = min(round(k * n_pal / n_guion), n_pal - 1)
-        inicios.append(pals[j].ini)
-        k += palabras(t)
-    inicios[0] = 0.0
-    return inicios
+    """Cada escena empieza cuando suena su primera palabra (mapeo por proporcion si no coincide)."""
+    return [pals[i].ini if i else 0.0 for i in indices_de_escena(textos, len(pals))]
 
 
 # --- receta: que se monta (puro y determinista) ---------------------------------------------
@@ -52,8 +39,15 @@ class Plano:
     f0: int  # frame de inicio en el reel
     frames: int
     mov: str
-    ax: float  # ancla horizontal (0-1) del encuadre
+    ax: float  # ancla (0-1) del encuadre
     ay: float
+    p0: float = 0.0  # tramo (0-1) del movimiento de la escena que recorre este plano
+    p1: float = 1.0
+    fuerza: float = 1.0  # 1 = suave, FUERZA_MEDIA = media
+
+
+FUERZA_MEDIA = 1.6
+REENCUADRE = 0.15  # desplazamiento de ancla entre planos de una misma escena
 
 
 @dataclass
@@ -67,7 +61,7 @@ class Sfx:
 class Receta:
     planos: list[Plano]
     total: float
-    enfasis: list[float] = field(default_factory=list)  # instantes de las palabras de enfasis
+    golpes: list[float] = field(default_factory=list)  # instantes de los golpes de zoom
     musica: str | None = None
     sfx: list[Sfx] = field(default_factory=list)
 
@@ -88,13 +82,6 @@ def listar_audio(carpeta: Path, prefijo: str = "") -> list[Path]:
         for p in carpeta.iterdir()
         if p.is_file() and p.suffix.lower() in EXT_AUDIO and p.name.lower().startswith(prefijo)
     )
-
-
-def semilla_de(ctx: Contexto) -> int:
-    """Semilla del video: la de config o, si no, derivada de la idea (reproducible)."""
-    if ctx.cfg.montaje.semilla is not None:
-        return ctx.cfg.montaje.semilla
-    return int(sha(ctx.ruta("idea.txt").read_text(encoding="utf-8").strip())[:8], 16)
 
 
 def recursos(ctx: Contexto, home: Path | None = None) -> Recursos:
@@ -133,64 +120,74 @@ def dividir_en_planos(
     return out
 
 
-def elegir_movimientos(n: int, rng: random.Random) -> list[tuple[str, float, float]]:
-    """Movimiento y encuadre de cada plano; nunca el mismo movimiento dos veces seguidas."""
-    out: list[tuple[str, float, float]] = []
-    anterior = ""
-    for _ in range(n):
-        mov = rng.choice([m for m in MOVIMIENTOS if m != anterior])
-        out.append((mov, rng.choice((0.3, 0.5, 0.7)), rng.choice((0.35, 0.5, 0.65))))
-        anterior = mov
-    return out
-
-
 def construir_receta(
     cfg: MontajeCfg,
     escenas: list[Escena],
-    reenganche: int,
+    edicion: Edicion,
     pals: list[Palabra],
     imagenes: list[str],
     total: float,
     seed: int,
     res: Recursos,
 ) -> Receta:
+    """El movimiento de cada escena es continuo: al partirla en planos, cada uno sigue en la
+    misma direccion (mismo tramo del recorrido) con un ligero reencuadre y sin efecto de sonido.
+    Los efectos salen solo de los eventos de la edicion."""
     inicios = inicios_de_escena([e.texto for e in escenas], pals)
     trozos = dividir_en_planos(inicios, total, cfg)
     rng = random.Random(seed)
-    movs = elegir_movimientos(len(trozos), rng)
-    planos = [
-        Plano(imagenes[e], e, f0, fr, *m) for (e, f0, fr), m in zip(trozos, movs, strict=True)
-    ]
-    enfasis = [p.ini for p in pals if p.enfasis and p.ini < total] if cfg.punch else []
-    receta = Receta(planos, total, enfasis, str(res.musica) if res.musica else None)
+    movs = {e.escena - 1: e for e in edicion.escenas}
+    planos: list[Plano] = []
+    for esc in range(len(escenas)):
+        propios = [t for t in trozos if t[0] == esc]
+        e = movs.get(esc)
+        mov = e.movimiento if e else "fijo"
+        fuerza = FUERZA_MEDIA if e and e.intensidad == "media" else 1.0
+        ax, ay = rng.choice((0.35, 0.5, 0.65)), rng.choice((0.4, 0.5, 0.6))
+        sx, sy = rng.choice((-1, 1)), rng.choice((-1, 1))
+        suma, acum = sum(fr for _, _, fr in propios), 0
+        for k, (_, f0, fr) in enumerate(propios):
+            p0, p1 = acum / suma, (acum + fr) / suma
+            acum += fr
+            planos.append(
+                Plano(
+                    imagenes[esc],
+                    esc,
+                    f0,
+                    fr,
+                    mov,
+                    min(0.85, max(0.15, ax + sx * REENCUADRE * (k % 2))),
+                    min(0.85, max(0.15, ay + sy * REENCUADRE * (k % 2))),
+                    p0,
+                    p1,
+                    fuerza,
+                )
+            )
+    receta = Receta(planos, total, musica=str(res.musica) if res.musica else None)
+    evs = [v for v in edicion.eventos if v.palabra < len(pals) and pals[v.palabra].ini < total]
+    if cfg.punch:
+        receta.golpes = [pals[v.palabra].ini for v in evs if v.tipo == "golpe_zoom"]
     if cfg.sfx:
-        receta.sfx = _efectos(cfg, planos, enfasis, reenganche, res, rng)
+        receta.sfx = _efectos(cfg, evs, pals, res, random.Random(seed ^ 0x5F))
     return receta
 
 
 def _efectos(
-    cfg: MontajeCfg,
-    planos: list[Plano],
-    enfasis: list[float],
-    reenganche: int,
-    res: Recursos,
-    rng: random.Random,
+    cfg: MontajeCfg, eventos: list[Evento], pals: list[Palabra], res: Recursos, rng: random.Random
 ) -> list[Sfx]:
-    """whoosh en cada corte (salvo el del re-enganche, que lleva `transicion_*` si existe) y pop
-    en cada palabra de enfasis."""
+    """Un sonido por evento (whoosh, pop, transicion); sin ficheros de esa categoria, nada.
+    Una transicion sin `transicion_*` suena como whoosh."""
     out: list[Sfx] = []
-    cortes = [(i, p) for i, p in enumerate(planos) if i > 0]
-    corte_reenganche = next(
-        (i for i, p in cortes if reenganche and p.escena == reenganche - 1), None
-    )
-    for i, p in cortes:
-        t = p.f0 / cfg.fps
-        if i == corte_reenganche and res.sfx.get("transicion"):
-            out.append(Sfx(str(rng.choice(res.sfx["transicion"])), t, cfg.vol_transicion))
-        elif res.sfx.get("whoosh"):
-            out.append(Sfx(str(rng.choice(res.sfx["whoosh"])), t, cfg.vol_whoosh))
-    if res.sfx.get("pop"):
-        out += [Sfx(str(rng.choice(res.sfx["pop"])), t, cfg.vol_pop) for t in enfasis]
+    for v in eventos:
+        cat, vol = {
+            "pop": ("pop", cfg.vol_pop),
+            "whoosh": ("whoosh", cfg.vol_whoosh),
+            "transicion": ("transicion", cfg.vol_transicion),
+        }.get(v.tipo, ("", 0.0))
+        if cat == "transicion" and not res.sfx.get(cat):
+            cat, vol = "whoosh", cfg.vol_whoosh
+        if cat and res.sfx.get(cat):
+            out.append(Sfx(str(rng.choice(res.sfx[cat])), pals[v.palabra].ini, vol))
     return out
 
 
@@ -198,29 +195,31 @@ def _efectos(
 
 
 def _zoompan(p: Plano, cfg: MontajeCfg) -> str:
-    """Expresiones z/x/y de zoompan para el movimiento del plano."""
-    f, z = p.frames, cfg.zoom
-    pan_z = 1 + 1.5 * z
-    avance = f"(on/{f})"
-    cx, cy = f"(iw-iw/zoom)*{p.ax}", f"(ih-ih/zoom)*{p.ay}"
+    """Expresiones z/x/y de zoompan: el movimiento recorre el tramo [p0, p1] de la escena."""
+    a = cfg.zoom * p.fuerza
+    prog = f"({p.p0:.4f}+{p.p1 - p.p0:.4f}*on/{p.frames})"
+    cx, cy = f"(iw-iw/zoom)*{p.ax:.3f}", f"(ih-ih/zoom)*{p.ay:.3f}"
+    pan_z = f"{1 + 1.5 * a:.4f}"
     if p.mov == "zoom_in":
-        zz, x, y = f"1+{z}*on/{f}", cx, cy
+        zz, x, y = f"1+{a:.4f}*{prog}", cx, cy
     elif p.mov == "zoom_out":
-        zz, x, y = f"1+{z}-{z}*on/{f}", cx, cy
+        zz, x, y = f"1+{a:.4f}*(1-{prog})", cx, cy
     elif p.mov == "pan_izq":  # la camara se desplaza hacia la izquierda
-        zz, x, y = f"{pan_z}", f"(iw-iw/zoom)*(1-{avance})", cy
+        zz, x, y = pan_z, f"(iw-iw/zoom)*(1-{prog})", cy
     elif p.mov == "pan_der":
-        zz, x, y = f"{pan_z}", f"(iw-iw/zoom)*{avance}", cy
-    else:  # pan_arriba
-        zz, x, y = f"{pan_z}", cx, f"(ih-ih/zoom)*(1-{avance})"
+        zz, x, y = pan_z, f"(iw-iw/zoom)*{prog}", cy
+    elif p.mov == "pan_arriba":
+        zz, x, y = pan_z, cx, f"(ih-ih/zoom)*(1-{prog})"
+    else:  # fijo
+        zz, x, y = "1", "0", "0"
     return f"z='{zz}':x='{x}':y='{y}'"
 
 
-def _pulso(enfasis: list[float], cfg: MontajeCfg) -> str:
-    """Suma de pulsos triangulares (0->1->0 en `punch_s`) en cada instante de enfasis."""
+def _pulso(golpes: list[float], cfg: MontajeCfg) -> str:
+    """Suma de pulsos triangulares (0->1->0 en `punch_s`) en cada instante de golpe."""
     d = cfg.punch_s
     return "+".join(
-        f"between(t,{a:.3f},{a + d:.3f})*(1-abs(t-{a + d / 2:.4f})/{d / 2:.4f})" for a in enfasis
+        f"between(t,{a:.3f},{a + d:.3f})*(1-abs(t-{a + d / 2:.4f})/{d / 2:.4f})" for a in golpes
     )
 
 
@@ -254,16 +253,16 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
             f"zoompan={_zoompan(p, cfg)}:d={p.frames}:s={w}x{h}:fps={fps},setsar=1[v{k}]"
         )
     cadena = f"{''.join(f'[v{k}]' for k in range(n))}concat=n={n}:v=1:a=0"
-    if receta.enfasis:  # golpe de zoom: escala por fotograma y recorta al centro
-        pulso = _pulso(receta.enfasis, cfg)
+    if receta.golpes:  # golpe de zoom: escala por fotograma y recorta al centro
+        pulso = _pulso(receta.golpes, cfg)
         ancho = f"trunc({w}*(1+{cfg.punch_zoom}*({pulso}))/2)*2"
         alto = f"trunc({h}*(1+{cfg.punch_zoom}*({pulso}))/2)*2"
         cadena += f",scale=w='{ancho}':h='{alto}':eval=frame,crop={w}:{h}"
     filtros.append(f"{cadena},subtitles=subs.ass,format=yuv420p[vout]")
 
-    # --- audio: voz, musica con ducking y efectos ---
-    mezcla = ["[voz]"]
+    # --- audio: voz, musica con ducking y efectos; limitador final sobre toda la mezcla ---
     loud = f"[{n}:a]loudnorm=I={cfg.lufs}:TP=-1.5:LRA=11"
+    mezcla = ["[voz]"]
     if i_mus is not None:
         total = receta.total
         base = f"[{i_mus}:a]volume={cfg.vol_musica},afade=t=in:st=0:d={cfg.musica_fade_in_s}"
@@ -275,11 +274,10 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
                 f"[mus][vozsc]sidechaincompress=threshold=0.04:ratio={cfg.ducking_ratio}"
                 ":attack=20:release=400:makeup=1[musd]"
             )
-            mezcla.append("[musd]")
         else:
             filtros.append(f"{loud}[voz]")
             filtros.append(f"{base}[musd]")
-            mezcla.append("[musd]")
+        mezcla.append("[musd]")
     else:
         filtros.append(f"{loud}[voz]")
     k = 0
@@ -294,12 +292,15 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
             filtros.append(f"{origen}adelay={ms}:all=1,volume={ev.vol}[s{k + j}]")
             mezcla.append(f"[s{k + j}]")
         k += len(eventos)
+    # el aac que se codifica despues puede pasarse unas decimas del techo: 0,3 dB de margen
+    techo = 10 ** ((cfg.techo_db - 0.3) / 20)
+    limitador = f"alimiter=limit={techo:.4f}:level=disabled:attack=3:release=50"
     if len(mezcla) > 1:
         filtros.append(
-            f"{''.join(mezcla)}amix=inputs={len(mezcla)}:duration=longest:normalize=0,alimiter=limit=0.95[aout]"
+            f"{''.join(mezcla)}amix=inputs={len(mezcla)}:duration=longest:normalize=0,{limitador}[aout]"
         )
     else:
-        filtros[-1] = filtros[-1].replace("[voz]", "[aout]")
+        filtros.append(f"[voz]{limitador}[aout]")
 
     if cfg.codec == "h264_nvenc":
         video = ["-c:v", "h264_nvenc", "-preset", cfg.preset_nvenc, "-cq", str(cfg.crf)]
@@ -312,8 +313,16 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, salida: str) -> list[str]
 
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 3
-    entradas = ("guion.json", "voz.mp3", "palabras.json", "subs.ass", "img_*", "musica.mp3")
+    version = 4
+    entradas = (
+        "guion.json",
+        "voz.mp3",
+        "palabras.json",
+        "subs.ass",
+        "edicion.json",
+        "img_*",
+        "musica.mp3",
+    )
     salidas = ("reel.mp4",)
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
@@ -327,7 +336,6 @@ class PasoMontaje(Paso):
         return {
             **h,
             "textos": [e.texto for e in g.escenas],  # los prompts no afectan
-            "reenganche": g.reenganche,
             "semilla": semilla_de(ctx),
             "musica_elegida": hashes([res.musica]) if res.musica else [],
             "sfx": {cat: hashes(ps) for cat, ps in sorted(res.sfx.items())},
@@ -352,13 +360,14 @@ class PasoMontaje(Paso):
             imagenes.append(f[0].name)
         total = duracion(ctx.ruta("voz.mp3")) + c.cola_s
         res = recursos(ctx)
+        edicion = Edicion.model_validate_json(ctx.ruta("edicion.json").read_text(encoding="utf-8"))
         receta = construir_receta(
-            c, guion.escenas, guion.reenganche, pals, imagenes, total, semilla_de(ctx), res
+            c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res
         )
         ctx.log.info(
-            "montaje: %d planos, %d golpes de zoom, %d efectos, musica: %s",
+            "montaje: %d planos, %d golpes de zoom, %d sonidos, musica: %s",
             len(receta.planos),
-            len(receta.enfasis),
+            len(receta.golpes),
             len(receta.sfx),
             Path(receta.musica).name if receta.musica else "no",
         )

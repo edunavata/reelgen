@@ -1,17 +1,22 @@
 """Piezas de un video (guion, voz, imagen:N, musica) y su origen: generado, manual o fijado."""
 
+import json
 import re
 from pathlib import Path
 
 from . import ritmo
-from .artefactos import ficheros
+from .artefactos import escribir_atomico, ficheros
 from .errores import ConfigError
 from .ffmpeg import correr, duracion
-from .modelos import Guion, Meta
+from .modelos import Edicion, Guion, Meta
 
-PIEZA_RE = re.compile(r"^(guion|voz|musica|imagen:(\d+))$")
-PASOS = ("guion", "voz", "subtitulos", "imagenes", "montaje")
-GENERABLES = ("guion", "voz")  # piezas con un paso propio; las imagenes se gestionan por escena
+PIEZA_RE = re.compile(r"^(guion|voz|edicion|musica|imagen:(\d+))$")
+PASOS = ("guion", "voz", "subtitulos", "edicion", "imagenes", "montaje")
+GENERABLES = (
+    "guion",
+    "voz",
+    "edicion",
+)  # piezas con un paso propio; las imagenes se gestionan por escena
 
 
 def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
@@ -21,8 +26,10 @@ def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
         return t
     m = PIEZA_RE.match(t)
     if not m:
-        validas = "guion, voz, imagen:N, musica" + (
-            ", " + ", ".join(PASOS[2:]) if admitir_pasos else ""
+        validas = "guion, voz, edicion, imagen:N, musica" + (
+            ", " + ", ".join(p for p in PASOS if p not in ("guion", "voz", "edicion"))
+            if admitir_pasos
+            else ""
         )
         raise ConfigError(f"Pieza '{texto}' desconocida. Piezas: {validas}")
     if m.group(2):
@@ -53,6 +60,8 @@ def ficheros_de(carpeta: Path, pieza: str) -> list[Path]:
         return ficheros(carpeta, "voz.mp3")
     if pieza == "musica":
         return ficheros(carpeta, "musica.mp3")
+    if pieza == "edicion":
+        return ficheros(carpeta, "edicion.json")
     return ficheros(carpeta, f"img_{num_imagen(pieza):02d}.*")
 
 
@@ -86,6 +95,21 @@ def convertir_imagen(archivo: Path, destino: Path, aspecto: str = "9:16") -> Non
     tmp.replace(destino)
 
 
+def guardar_edicion(carpeta: Path, archivo: Path) -> None:
+    """Valida el JSON del usuario (esquema y palabras existentes) y lo copia como edicion.json."""
+    archivo = _exigir_archivo(archivo)
+    try:
+        ed = Edicion.model_validate_json(archivo.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as e:
+        raise ConfigError(f"{archivo} no es una edicion valida: {e}") from e
+    if (carpeta / "palabras.json").exists():
+        n = len(json.loads((carpeta / "palabras.json").read_text(encoding="utf-8")))
+        malas = [v.palabra for v in ed.eventos if v.palabra >= n]
+        if malas:
+            raise ConfigError(f"La edicion usa palabras que no existen (hay {n}): {malas}")
+    escribir_atomico(carpeta / "edicion.json", ed.model_dump_json(indent=2))
+
+
 def guardar_manual(
     carpeta: Path, meta: Meta, pieza: str, archivo: Path, aspecto: str = "9:16"
 ) -> None:
@@ -103,6 +127,8 @@ def guardar_manual(
             )
     elif pieza == "musica":
         convertir_audio(archivo, carpeta / "musica.mp3")
+    elif pieza == "edicion":
+        guardar_edicion(carpeta, archivo)
     else:
         n = num_imagen(pieza)
         g = (
@@ -125,7 +151,7 @@ def guardar_manual(
 
 def invalidar(carpeta: Path, meta: Meta, pieza: str) -> None:
     """Hace que el pipeline vuelva a generar la pieza (borra la huella con la que se dio por buena)."""
-    if pieza in ("guion", "voz", "subtitulos", "montaje"):
+    if pieza in ("guion", "voz", "edicion", "subtitulos", "montaje"):
         meta.pasos.pop(pieza, None)
     elif pieza == "imagenes":
         meta.imagenes.clear()
@@ -139,8 +165,8 @@ def invalidar(carpeta: Path, meta: Meta, pieza: str) -> None:
 
 
 def fijar(carpeta: Path, meta: Meta, pieza: str) -> str:
-    if pieza == "musica" or pieza in PASOS:
-        raise ConfigError("Solo se pueden fijar guion, voz e imagen:N")
+    if pieza == "musica" or (pieza in PASOS and pieza not in GENERABLES):
+        raise ConfigError("Solo se pueden fijar guion, voz, edicion e imagen:N")
     actual = origen(meta, pieza)
     if actual != "generado":
         return f"{pieza} ya es {actual}: no se toca"
