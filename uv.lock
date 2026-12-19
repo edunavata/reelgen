@@ -1168,7 +1168,7 @@ requires-dist = [
     { name = "rich", specifier = ">=13" },
     { name = "tomli-w", specifier = ">=1.0" },
     { name = "torch", specifier = ">=2.7", index = "https://download.pytorch.org/whl/cu128" },
-    { name = "typer", specifier = ">=0.12" },
+    { name = "typer", specifier = ">=0.29,<0.30" },
 ]
 
 [package.metadata.requires-dev]

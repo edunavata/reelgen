@@ -39,3 +39,9 @@ Paro al final de cada fase para que pruebes. No toco nada hasta tu OK.
 - Rama `main`. No se crea repo en GitHub; solo el YAML de CI.
 - Música: la aporta el usuario después; todo funciona sin ella.
 - Fase 1 puede tener varios commits; parada al final de la fase.
+
+## Cambio de plan en la fase 4 (aprobado tras la fase 1)
+- torch y openai-whisper pasan a un grupo opcional `gpu` (extra instalable con `uv tool install -e ".[gpu]"` / `uv sync --extra gpu`).
+- `import whisper` diferido, dentro de `providers/transcribe/whisper.py`; sin el grupo, error accionable ("instala el extra gpu").
+- CI sin ese grupo: `uv sync --locked` sin extra, solo `--dry-run` y tests.
+- typer fijado a `>=0.29,<0.30` porque `GrupoPorDefecto` usa API interna del click vendorizado.
