@@ -1,14 +1,16 @@
 """Paso 1: idea -> guion.json (LLM). Fase 1: una sola peticion; los reintentos llegan en la fase 2."""
 
 import json
+import logging
 import re
 from typing import Any
 
 import jinja2
 import pydantic
+from rich.prompt import Confirm
 
 from ..artefactos import escribir_atomico, sha
-from ..config import raiz
+from ..config import GuionCfg, raiz
 from ..costes import Coste
 from ..errores import ConfigError, ValidationError
 from ..modelos import Guion, errores_de_guion
@@ -41,7 +43,7 @@ def parsear(texto: str) -> Guion:
 
 class PasoGuion(Paso):
     nombre = "guion"
-    version = 1
+    version = 2
     entradas = ("idea.txt",)
     salidas = ("guion.json",)
 
@@ -68,10 +70,60 @@ class PasoGuion(Paso):
         sistema = render_prompt(ctx)
         ctx.meta.prompt_guion = sha(sistema)[:12]
         llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)
-        res = llm.completar(sistema, idea)
-        guion = parsear(res.texto)
-        errores = errores_de_guion(guion, ctx.cfg.guion)
-        if errores:
-            raise ValidationError("El guion incumple las reglas: " + "; ".join(errores), errores)
+        guion, coste = pedir_guion(llm, sistema, idea, ctx.cfg.guion, ctx.log)
+        if guion.aviso and not confirmar_aviso(ctx, guion.aviso):
+            raise ValidationError(
+                f"El LLM avisa de que la idea no da para datos verificables: {guion.aviso}. "
+                'Cambia la idea, o pon guion.si_aviso = "continuar" para seguir igualmente'
+            )
         escribir_atomico(ctx.ruta("guion.json"), guion.model_dump_json(indent=2))
-        return res.coste
+        return coste
+
+
+def mensaje_de_correccion(idea: str, anterior: str, errores: list[str]) -> str:
+    lista = "\n".join(f"- {e}" for e in errores)
+    return (
+        f"{idea}\n\nTu respuesta anterior no es valida:\n{anterior}\n\n"
+        f"Errores concretos:\n{lista}\n\nCorrigelos y devuelve el JSON completo, solo el JSON."
+    )
+
+
+def pedir_guion(
+    llm: LLMProvider, sistema: str, idea: str, cfg: GuionCfg, log: logging.Logger
+) -> tuple[Guion, Coste]:
+    """Pide el guion y reintenta (hasta `reintentos` veces) pasando al LLM los errores concretos."""
+    usuario, total = idea, 0.0
+    errores: list[str] = []
+    for intento in range(cfg.reintentos + 1):
+        res = llm.completar(sistema, usuario)
+        total += res.coste.usd
+        try:
+            guion = parsear(res.texto)
+            errores = errores_de_guion(guion, cfg)
+        except ValidationError as e:
+            guion, errores = None, [str(e)]
+        if not errores:
+            assert guion is not None
+            return guion, Coste(usd=total, detalle=res.coste.detalle)
+        log.warning(
+            "guion invalido (intento %d/%d): %s",
+            intento + 1,
+            cfg.reintentos + 1,
+            "; ".join(errores),
+        )
+        usuario = mensaje_de_correccion(idea, res.texto, errores)
+    raise ValidationError(
+        f"El guion sigue sin cumplir las reglas tras {cfg.reintentos + 1} intentos: "
+        + "; ".join(errores),
+        errores,
+    )
+
+
+def confirmar_aviso(ctx: Contexto, aviso: str) -> bool:
+    """TTY: pregunta. No interactivo: segun `guion.si_aviso`."""
+    ctx.log.warning("aviso del LLM sobre la idea: %s", aviso)
+    if ctx.interactivo:
+        return Confirm.ask(
+            "[yellow]El LLM avisa:[/yellow] " + aviso + "\n¿Continuar igualmente?", default=False
+        )
+    return ctx.cfg.guion.si_aviso == "continuar"

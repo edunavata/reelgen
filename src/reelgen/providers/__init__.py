@@ -10,6 +10,8 @@ from typing import Any
 from ..errores import ConfigError
 
 REGISTRO: dict[tuple[str, str], str] = {
+    ("llm", "claude"): "reelgen.providers.llm.claude_cli:ClaudeCLI",
+    ("llm", "openrouter"): "reelgen.providers.llm.openrouter:OpenRouterLLM",
     ("llm", "fake"): "reelgen.providers.llm.fake:FakeLLM",
     ("tts", "fake"): "reelgen.providers.tts.fake:FakeTTS",
     ("images", "fake"): "reelgen.providers.images.fake:FakeImages",

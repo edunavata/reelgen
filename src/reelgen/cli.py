@@ -1,6 +1,7 @@
 """CLI `reel`. Sin subcomando, `reel "idea"` genera un reel."""
 
 import json
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -64,7 +65,7 @@ def generar(
         carpeta = pipeline.nueva_carpeta(idea, cli)
         res = cargar(cli=cli, carpeta_video=carpeta)
         ctx = pipeline.contexto(
-            carpeta, res.cfg, cargar_secretos(), interactivo=True, verboso=verboso
+            carpeta, res.cfg, cargar_secretos(), interactivo=sys.stdin.isatty(), verboso=verboso
         )
         pipeline.ejecutar(ctx)
     except ReelgenError as e:

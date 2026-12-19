@@ -44,7 +44,7 @@ torch = { index = "pytorch-cu128" }
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = ["legacy"]
+extend-exclude = ["legacy", "rerun.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]

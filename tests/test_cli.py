@@ -27,7 +27,7 @@ def test_error_accionable_sin_clave(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     for d in ("formatos", "prompts"):
         shutil.copytree(raiz / d, tmp_path / d)
     monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
-    r = runner.invoke(app, ["una idea"])  # proveedores reales aun no registrados en fase 1
+    r = runner.invoke(app, ["una idea", "--llm", "nope"])
     assert r.exit_code == 1 and "no registrado" in r.output
 
 
