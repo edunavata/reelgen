@@ -209,7 +209,7 @@ def test_audio_manual_se_convierte_a_mp3(home: Path, tmp_path: Path) -> None:
         text=True,
     ).stdout.startswith("mp3")
     assert m.origen == {"voz": "manual"}
-    with pytest.raises(ConfigError, match="No existe el archivo"):
+    with pytest.raises(ConfigError, match="No existe el fichero"):
         piezas.guardar_manual(v, m, "musica", tmp_path / "nada.mp3")
     with pytest.raises(ConfigError, match="tiene 11 escenas"):
         piezas.guardar_manual(v, m, "imagen:99", wav)
@@ -478,3 +478,27 @@ def test_flujo_hasta_guion_y_texto(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     r = runner.invoke(app, ["estado"])
     assert "voz" in r.output and "depende de guion" not in r.output.split("voz")[0]
     assert "se rehara" in r.output
+
+
+def test_usar_con_ruta_relativa(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regresion: ffmpeg corre en la carpeta del video, asi que la ruta del usuario debe ser absoluta."""
+    carpeta = tmp_path / "descargas"
+    carpeta.mkdir()
+    ffmpeg("-f", "lavfi", "-i", "sine=frequency=330:duration=2", str(carpeta / "cielo_azul.mp3"))
+    monkeypatch.chdir(carpeta)
+    ctx = contexto_fake(home)
+    ctx.meta.origen.clear()
+    piezas.guardar_manual(ctx.carpeta, ctx.meta, "voz", Path("cielo_azul.mp3"))  # relativa
+    assert ctx.meta.origen == {"voz": "manual"} and (video(home) / "voz.mp3").stat().st_size > 0
+
+    r = runner.invoke(app, ["usar", "pulpos", "musica", "./cielo_azul.mp3", "--si"])  # por la CLI
+    assert r.exit_code == 0, r.output
+    assert (video(home) / "musica.mp3").exists() and str(carpeta / "cielo_azul.mp3") in "".join(
+        r.output.split()
+    )
+    r = runner.invoke(app, ["usar", "voz", "no_esta.mp3"])
+    assert r.exit_code == 1 and f"Error:Noexisteelfichero:{carpeta / 'no_esta.mp3'}" in "".join(
+        r.output.split()
+    )

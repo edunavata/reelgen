@@ -197,10 +197,15 @@ def usar(
 ) -> None:
     """Mete una pieza tuya (voz, imagen:N, musica) y reensambla."""
     video, (pieza, archivo) = _video_y(args, n=2, que="usar [video] voz|imagen:N|musica <archivo>")
+    ruta = (
+        Path(archivo).expanduser().resolve()
+    )  # antes de nada: relativa al directorio actual del usuario
+    if not ruta.is_file():
+        raise ConfigError(f"No existe el fichero: {ruta}")
     ctx = acciones.abrir_contexto(video)
     p = piezas.parsear(pieza)
-    piezas.guardar_manual(ctx.carpeta, ctx.meta, p, Path(archivo), ctx.cfg.imagenes.aspect_ratio)
-    consola.print(f"{p}: usando {archivo} (manual)")
+    piezas.guardar_manual(ctx.carpeta, ctx.meta, p, ruta, ctx.cfg.imagenes.aspect_ratio)
+    consola.print(f"{p}: usando {ruta} (manual)")
     _aplicar(ctx, si)
 
 

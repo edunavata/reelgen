@@ -56,9 +56,9 @@ def ficheros_de(carpeta: Path, pieza: str) -> list[Path]:
 
 
 def _exigir_archivo(archivo: Path) -> Path:
-    archivo = archivo.expanduser()
+    archivo = archivo.expanduser().resolve()  # ffmpeg corre en otra carpeta: ruta absoluta siempre
     if not archivo.is_file():
-        raise ConfigError(f"No existe el archivo {archivo}")
+        raise ConfigError(f"No existe el fichero: {archivo}")
     return archivo
 
 
