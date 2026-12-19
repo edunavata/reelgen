@@ -74,6 +74,17 @@ def ffmpeg(*args: str) -> None:
 # --- referencia al video ------------------------------------------------------------------
 
 
+def test_resolver_nombre_exacto_gana_a_fragmento_y_prefijo(tmp_path: Path) -> None:
+    for n in ("2026-12-19-1831-gatos", "2026-12-19-1831-gatos-sobrio"):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "idea.txt").write_text("x")
+    assert videos.resolver("2026-12-19-1831-gatos", tmp_path).name == "2026-12-19-1831-gatos"
+    assert videos.resolver("2026-12-19-1831-gatos-sobrio", tmp_path).name.endswith("-sobrio")
+    with pytest.raises(ConfigError, match="Varios videos coinciden"):
+        videos.resolver("gatos", tmp_path)  # fragmento ambiguo: sigue fallando
+    assert videos.resolver("sobrio", tmp_path).name.endswith("-sobrio")  # fragmento unico
+
+
 def test_resolver_video(tmp_path: Path) -> None:
     for n in ["2026-12-19-1000-cielo-azul", "2026-12-19-1100-pulpos", "2026-12-19-1200-cielo-rojo"]:
         (tmp_path / n).mkdir()

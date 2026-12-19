@@ -1,4 +1,5 @@
-"""Localizar un video: por defecto el ultimo creado; acepta ruta o fragmento del slug."""
+"""Localizar un video: por defecto el ultimo creado. Orden: ruta existente, nombre exacto de
+carpeta, fragmento del nombre (solo si es unico)."""
 
 from pathlib import Path
 
@@ -25,6 +26,9 @@ def resolver(ref: str | None, base: Path | None = None) -> Path:
         if not todos:
             raise ConfigError('No hay videos todavia: crea uno con reel "idea"')
         return todos[-1]
+    exactos = [c for c in todos if c.name == ref]  # el nombre completo gana a un fragmento
+    if exactos:
+        return exactos[0]
     clave = ref.lower()
     coinciden = [c for c in todos if clave in c.name.lower()]
     if not coinciden:
