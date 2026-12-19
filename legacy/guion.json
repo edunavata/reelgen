@@ -1,0 +1,50 @@
+{
+  "titulo": "El pulpo y sus tres corazones",
+  "estilo": "photorealistic underwater wildlife documentary photo, dramatic cinematic lighting, deep blue ocean, shallow depth of field, ultra detailed, vertical composition, no text, no letters, no watermark",
+  "escenas": [
+    {
+      "texto": "Este animal tiene tres corazones. Y uno de ellos se para cada vez que nada.",
+      "prompt": "extreme close-up of an octopus eye staring directly at the camera, mysterious"
+    },
+    {
+      "texto": "Es el pulpo. Y su cuerpo es de lo más raro del planeta.",
+      "prompt": "a common octopus floating in open blue water, tentacles spread wide"
+    },
+    {
+      "texto": "Dos de sus corazones bombean sangre solo a las branquias.",
+      "prompt": "octopus breathing on a rocky reef, gills and mantle visible, soft light rays from above"
+    },
+    {
+      "texto": "El tercero la envía al resto del cuerpo.",
+      "prompt": "octopus mantle seen from the side, glowing translucent skin, subtle red veins"
+    },
+    {
+      "texto": "Y su sangre no es roja. Es azul.",
+      "prompt": "abstract macro of deep blue liquid swirling in dark water, bioluminescent glow"
+    },
+    {
+      "texto": "Porque usa cobre, no hierro, para transportar el oxígeno.",
+      "prompt": "octopus with copper and blue iridescent skin texture, macro shot, metallic reflections"
+    },
+    {
+      "texto": "Cuando nada, ese tercer corazón deja de latir. Por eso nadar le agota, y prefiere arrastrarse por el fondo.",
+      "prompt": "octopus crawling slowly over the sandy sea floor using its arms, tired, calm"
+    },
+    {
+      "texto": "Pero lo más loco está en sus brazos. Dos tercios de sus neuronas no están en la cabeza.",
+      "prompt": "close-up of octopus arm with suckers curling around a shell, intricate detail"
+    },
+    {
+      "texto": "Cada brazo puede tocar, saborear y decidir casi por su cuenta.",
+      "prompt": "octopus arms exploring rocks independently in different directions, curious"
+    },
+    {
+      "texto": "Como si tuviera un cerebro central y ocho pequeños cerebros más.",
+      "prompt": "octopus seen from above spreading its eight arms like a star on a dark reef, symmetrical"
+    },
+    {
+      "texto": "Y todo eso con tres corazones. Uno de los cuales se para cuando nada.",
+      "prompt": "octopus swimming away into the deep blue darkness, jet propulsion, tentacles trailing"
+    }
+  ]
+}
