@@ -8,7 +8,7 @@ from typing import Any
 
 from ...artefactos import escribir_atomico
 from ...config import Config, Secretos
-from ...costes import Coste
+from ...costes import anotar_consumo, anotar_reintento, coste_openrouter
 from ...errores import ProviderError
 from ...http import Http
 from ..base import Imagen
@@ -61,9 +61,17 @@ class OpenRouterImages:
             "usage": {"include": True},
         }
         for intento in range(INTENTOS_SIN_IMAGEN):
+            if intento:
+                anotar_reintento()
             r = self.http.post(URL, headers={"Authorization": f"Bearer {clave}"}, json=cuerpo)
             try:
-                datos, ext = extraer_imagen(r.json())
+                respuesta = r.json()
+                if not isinstance(respuesta, dict):
+                    raise TypeError("se esperaba un objeto JSON")
+                coste = anotar_consumo(
+                    coste_openrouter(respuesta, c.modelo, self.cfg.precios.imagen_usd)
+                )
+                datos, ext = extraer_imagen(respuesta)
                 break
             except (ProviderError, ValueError, KeyError, TypeError) as e:
                 if intento == INTENTOS_SIN_IMAGEN - 1:
@@ -74,7 +82,4 @@ class OpenRouterImages:
                     ) from e
         ruta = destino.with_suffix(f".{ext}")
         escribir_atomico(ruta, datos)
-        usd = (r.json().get("usage") or {}).get("cost")
-        if not isinstance(usd, int | float):
-            usd = self.cfg.precios.imagen_usd
-        return Imagen(ruta=ruta, coste=Coste(usd=float(usd), detalle=c.modelo))
+        return Imagen(ruta=ruta, coste=coste)

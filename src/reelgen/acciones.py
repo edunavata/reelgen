@@ -41,14 +41,12 @@ def abrir_contexto(
 def contexto_ligero(carpeta: Path) -> Contexto:
     """Contexto de solo lectura (sin tocar logs) para listar o calcular planes."""
     res = cargar(carpeta_video=carpeta)
-    ruta = carpeta / "meta.json"
-    meta = Meta.model_validate_json(ruta.read_text()) if ruta.exists() else Meta()
     return Contexto(
         cfg=res.cfg,
         secretos=cargar_secretos(),
         carpeta=carpeta,
         log=logging.getLogger("reelgen.lista"),
-        meta=meta,
+        meta=Meta.leer(carpeta),
     )
 
 
@@ -72,6 +70,7 @@ def reensamblar(ctx: Contexto, *, si: bool = False, hasta: str | None = None) ->
     pasos = pipeline.hasta_paso(pipeline.PASOS, hasta) if hasta else pipeline.PASOS
     plan = pipeline.calcular_plan(ctx, pasos)
     if not plan.pasos:
+        pipeline.registrar_al_dia(ctx, pasos)
         consola.print("Todo al dia: no hay nada que rehacer.")
         return "al dia"
     mostrar_plan(plan)

@@ -40,6 +40,7 @@ reel "por que el cielo es azul" --hasta guion
 reel texto                          # narración lista para pegar (y copiada con wl-copy)
 reel usar voz ~/Descargas/salva.mp3 # tu voz; se alinea con el guion y se remonta
 reel estado                         # pieza, origen, al día / se rehará, y coste de lo pendiente
+reel costes                         # consumo acumulado del último vídeo
 reel rehacer imagen:4               # no me gusta la 4
 reel fijar imagen:2                 # la 2 me encanta, que no se toque
 ```
@@ -48,6 +49,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 |---|---|
 | `reel lista` | Tabla de vídeos con fecha, título, duración, estado y coste acumulado |
 | `reel estado [video]` | Piezas con su origen y estado, y coste estimado de lo pendiente |
+| `reel costes [video]` | Consumo de API por vídeo, etapa y escena, con uso de suscripciones, tiempos, reintentos y caché |
 | `reel usar [video] voz\|imagen:N\|personaje\|musica <archivo>` | Mete una pieza tuya: el audio se pasa a mp3 y la imagen se recorta a 9:16 (las animadas se rechazan) |
 | `reel fijar [video] guion\|personaje\|voz\|imagen:N` | Congela una pieza generada |
 | `reel soltar [video] <pieza>` | Vuelve a origen generado (una pieza manual se regenerará) |
@@ -60,7 +62,9 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Caché:** un paso se salta si su salida existe y su huella coincide. La huella cubre el contenido de las entradas, la config relevante y la versión del paso, nunca las fechas. Imágenes y clips llevan además una huella por frase. Cambiar la voz rehace voz, subtítulos, animación (si cambia la duración de una frase animada y el clip ya no llega) y montaje. Editar la imagen de la frase 5 regenera solo esa imagen (y su clip si se anima).
 
-**Dinero:** antes de gastar se muestra qué se rehará y el coste estimado. En terminal se pide confirmación por encima de `[cli] confirmar_si_coste_usd` (0,20). Sin terminal y sin `--si`, el comando aborta por encima de `max_coste_sin_tty_usd` (3,0). El coste real (el que devuelve OpenRouter) se acumula en `meta.json`.
+Antes de gastar se muestra qué se rehará y el coste estimado. En terminal se pide confirmación por encima de `[cli] confirmar_si_coste_usd` (0,20). Sin terminal y sin `--si`, el comando aborta por encima de `max_coste_sin_tty_usd` (3,0).
+
+Cada vídeo registra sus ejecuciones en `events.jsonl`. `reel costes` muestra el importe comunicado por la API y la estimación según las tarifas configuradas, con `?` donde faltan datos. Ambas cifras pueden corresponder al mismo consumo. Las llamadas compartidas, como el guion y la voz, figuran en su etapa. El uso de Claude y Codex por suscripción se muestra aparte, con la tarifa equivalente si el proveedor la informa. Los vídeos anteriores conservan el saldo de `meta.json`.
 
 **Vídeos antiguos:** las carpetas de la versión anterior (guion por escenas) dan un error claro. Su `reel.mp4` sigue valiendo, pero no se pueden reanudar.
 

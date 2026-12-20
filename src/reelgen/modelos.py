@@ -1,6 +1,7 @@
 """Modelos pydantic del dominio: guion, palabras, revision y meta."""
 
-from typing import Literal
+from pathlib import Path
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field
 
@@ -70,7 +71,7 @@ class PasoMeta(BaseModel):
     huella: str
     version: int
     duracion_s: float = 0.0
-    coste_usd: float = 0.0
+    coste_usd: float = 0.0  # último importe real disponible o estimado; detalle en events.jsonl
     proveedor: str = ""
 
 
@@ -84,7 +85,12 @@ class Meta(BaseModel):
         str, Literal["generado", "manual", "fijado"]
     ] = {}  # pieza -> origen; ausente = generado
     prompt_guion: str = ""  # hash del prompt usado, para comparar versiones
-    coste_total_usd: float = 0.0
+    coste_total_usd: float = 0.0  # saldo acumulado compatible con lectores anteriores
+
+    @classmethod
+    def leer(cls, carpeta: Path) -> Self:
+        ruta = carpeta / "meta.json"
+        return cls.model_validate_json(ruta.read_text(encoding="utf-8")) if ruta.exists() else cls()
 
 
 def token(w: str) -> str:

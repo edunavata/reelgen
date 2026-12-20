@@ -2,6 +2,7 @@
 ejemplo); si el JSON no valida, se reintenta con los errores concretos."""
 
 import json
+from functools import partial
 from typing import Any
 
 import jinja2
@@ -87,7 +88,10 @@ class PasoGuion(Paso):
             idea += "\n\n" + extra
         usuario, total, errores = idea, 0.0, list[str]()
         for intento in range(g.reintentos + 1):
-            r = llm.completar(sistema, usuario)
+            r = ctx.llamada(
+                self.nombre, llm.nombre, partial(llm.completar, sistema, usuario),
+                modelo=g.modelo_activo, reintento=intento > 0,
+            )  # fmt: skip
             total += r.coste.usd
             guion, errores = parsear(r.texto)
             if guion and not errores:

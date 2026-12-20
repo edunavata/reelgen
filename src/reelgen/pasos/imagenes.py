@@ -3,10 +3,10 @@ anterior del mismo lugar como referencias (misma cara, mismo sitio, misma luz). 
 LLM mira una hoja con las imagenes nuevas y manda rehacer, una sola vez, las deformes o las que no
 cuentan su frase (`revision.json`)."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -144,7 +144,11 @@ class PasoPersonaje(Paso):
             return Coste()
         prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
         try:
-            img = prov.generar(prompt_retrato(g, ctx.cfg.imagenes.estilo), ctx.ruta("personaje"))
+            img = ctx.llamada(
+                self.nombre, prov.nombre,
+                lambda: prov.generar(prompt_retrato(g, ctx.cfg.imagenes.estilo), ctx.ruta("personaje")),
+                modelo=ctx.cfg.imagenes.modelo,
+            )  # fmt: skip
         except ProviderError as e:
             raise ProviderError(f"Retrato del personaje: {e}") from e
         limpiar(img.ruta)
@@ -220,21 +224,37 @@ class PasoImagenes(Paso):
         n = 8 if incierto else len(self.pendientes(ctx))
         return n * ctx.cfg.precios.imagen_usd * (1.25 if ctx.cfg.imagenes.revisar else 1)
 
+    def escenas_reutilizadas(
+        self, ctx: Contexto
+    ) -> Iterable[tuple[int, Literal["cache", "manual", "fijado"]]]:
+        return ((i, self._origen_cache(ctx, i)) for i in range(1, len(ctx.guion().frases) + 1))
+
+    @staticmethod
+    def _origen_cache(ctx: Contexto, i: int) -> Literal["cache", "manual", "fijado"]:
+        origen = ctx.meta.origen.get(f"imagen:{i}", "generado")
+        return "cache" if origen == "generado" else origen
+
     def run(self, ctx: Contexto) -> Coste:
         g, c = ctx.guion(), ctx.cfg.imagenes
         n = len(g.frases)
         for sobra in ficheros(ctx.carpeta, "img_*"):  # frases que ya no existen
             if int(sobra.stem.split("_")[1]) > n:
                 sobra.unlink()
-        hechas = self._generar(
-            ctx, g, [i for i in range(1, n + 1) if self.estado_escena(ctx, g, i)[0]]
-        )
+        pedidas = []
+        for i in range(1, n + 1):
+            if self.estado_escena(ctx, g, i)[0]:
+                pedidas.append(i)
+            else:
+                ctx.reuso(self.nombre, escena=i, estado=self._origen_cache(ctx, i))
+        hechas = self._generar(ctx, g, pedidas)
         total = hechas.usd
         if c.revisar and hechas.detalle:
             total += self._revisar(ctx, g, [int(x) for x in hechas.detalle.split(",")])
         return Coste(usd=total)
 
-    def _generar(self, ctx: Contexto, g: Guion, pedidas: list[int]) -> Coste:
+    def _generar(
+        self, ctx: Contexto, g: Guion, pedidas: list[int], *, rehacer: bool = False
+    ) -> Coste:
         """Genera las imagenes pedidas por oleadas: primero las que no usan como referencia otra
         imagen pendiente. `detalle` = numeros generados, separados por comas."""
         prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
@@ -253,7 +273,10 @@ class PasoImagenes(Paso):
                 p.unlink()
             ctx.log.info("imagen %s: generando (%d referencias)", clave, len(refs))
             try:
-                img = prov.generar(prompt, ctx.ruta(f"img_{clave}"), refs)
+                img = ctx.llamada(
+                    self.nombre, prov.nombre, lambda: prov.generar(prompt, ctx.ruta(f"img_{clave}"), refs),
+                    modelo=ctx.cfg.imagenes.modelo, escena=i, reintento=rehacer,
+                )  # fmt: skip
             except ProviderError as e:
                 raise ProviderError(f"Imagen de la frase {i}: {e}. Las ya generadas se conservan: "
                                     "vuelve a lanzar para reanudar") from e  # fmt: skip
@@ -274,9 +297,13 @@ class PasoImagenes(Paso):
         hoja(rutas, ctx.ruta(".hoja_imagenes.png"))
         guion = "\n".join(f"{i}. {f.texto}" for i, f in enumerate(g.frases, 1))
         llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)
-        r = llm.completar(
-            REVISOR, f"Guion:\n{guion}\n\nImagenes nuevas: {nuevas}", ctx.ruta(".hoja_imagenes.png")
-        )
+        r = ctx.llamada(
+            self.nombre, llm.nombre,
+            lambda: llm.completar(
+                REVISOR, f"Guion:\n{guion}\n\nImagenes nuevas: {nuevas}", ctx.ruta(".hoja_imagenes.png")
+            ),
+            modelo=ctx.cfg.guion.modelo_activo,
+        )  # fmt: skip
         try:
             respuesta = Revision.model_validate(extraer_json(r.texto))
         except ValueError as e:
@@ -299,7 +326,7 @@ class PasoImagenes(Paso):
             rev.rehacer.append(p)
             rev.prompts[f"{p.n:02d}"] = g.frases[p.n - 1].imagen
         escribir_atomico(ctx.ruta("revision.json"), rev.model_dump_json(indent=1))
-        return r.coste.usd + self._generar(ctx, g, sorted(p.n for p in pedidos)).usd
+        return r.coste.usd + self._generar(ctx, g, sorted(p.n for p in pedidos), rehacer=True).usd
 
 
 def _por_oleadas(g: Guion, pedidas: list[int], una: Callable[[int], float], paralelo: int) -> float:

@@ -2,8 +2,9 @@
 (anim_NN.mp4, la imagen es el primer fotograma). Las demas las mueve el montaje."""
 
 import math
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Literal
 
 from ..artefactos import ficheros, hash_artefacto, sha_json
 from ..costes import Coste
@@ -66,6 +67,9 @@ class PasoAnimacion(Paso):
     def salida_valida(self, ctx: Contexto) -> bool:
         return all(self._vale(ctx, k, h, s) for k, (h, s) in self.pedidos(ctx).items())
 
+    def escenas_reutilizadas(self, ctx: Contexto) -> Iterable[tuple[int, Literal["cache"]]]:
+        return ((int(clave), "cache") for clave in self.pedidos(ctx))
+
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         if ctx.cfg.animacion.proveedor == "fake" or not ctx.cfg.animacion.activa:
             return 0.0
@@ -89,14 +93,19 @@ class PasoAnimacion(Paso):
             h, seg = pedidos[clave]
             if self._vale(ctx, clave, h, seg):
                 ctx.log.info("animacion %s: saltada (clip valido)", clave)
+                ctx.reuso(self.nombre, escena=int(clave))
                 return 0.0
             i = int(clave)
             img = ficheros(ctx.carpeta, f"img_{clave}.*")[0]
             ctx.log.info("animacion %s: %d s, %s", clave, seg, g.frases[i - 1].animacion)
             try:
-                c = prov.animar(
-                    img, str(g.frases[i - 1].animacion), seg, ctx.ruta(f"anim_{clave}.mp4")
-                )
+                c = ctx.llamada(
+                    self.nombre, prov.nombre,
+                    lambda: prov.animar(
+                        img, str(g.frases[i - 1].animacion), seg, ctx.ruta(f"anim_{clave}.mp4")
+                    ),
+                    modelo=ctx.cfg.animacion.modelo, escena=i,
+                )  # fmt: skip
             except ProviderError as e:
                 raise ProviderError(f"Animacion de la frase {i}: {e}. Los clips hechos se "
                                     "conservan: vuelve a lanzar para reanudar") from e  # fmt: skip

@@ -31,16 +31,24 @@ def test_codex_envia_prompt_e_imagen(proceso: Mock, tmp_path: Path, monkeypatch)
         salida = Path(cmd[cmd.index("-o") + 1])
         assert salida.parent == Path(kwargs["cwd"])
         salida.write_text('{"guion": "sí"}', encoding="utf-8")
-        return subprocess.CompletedProcess(cmd, 0, stdout="progreso", stderr="")
+        return subprocess.CompletedProcess(
+            cmd, 0, stderr="",
+            stdout='{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":5,'
+                   '"cached_input_tokens":3}}\n',
+        )  # fmt: skip
 
     proceso.side_effect = ejecutar
     resultado = CodexCLI(cfg=cfg).completar("instrucciones", "solicitud", imagen)
 
     assert resultado.texto == '{"guion": "sí"}'
     assert resultado.coste.usd == 0
+    assert resultado.coste.modelo == "gpt-prueba"
+    assert resultado.coste.tokens is not None
+    assert resultado.coste.tokens.entrada == 10 and resultado.coste.tokens.cache_entrada == 3
     args, opciones = proceso.call_args
     cmd = args[0]
     assert cmd[:2] == ["/bin/codex", "exec"]
+    assert "--json" in cmd
     assert cmd[cmd.index("--model") + 1] == "gpt-prueba"
     assert cmd[cmd.index("--image") + 1] == str(imagen.resolve())
     assert cmd[cmd.index("--sandbox") + 1] == "read-only"

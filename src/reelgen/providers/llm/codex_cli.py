@@ -1,5 +1,6 @@
 """LLM mediante Codex CLI con la sesión de ChatGPT."""
 
+import json
 import os
 import re
 import shutil
@@ -9,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from ...config import Config
-from ...costes import Coste
+from ...costes import Coste, Tokens, anotar_consumo
 from ...errores import ConfigError, ProviderError
 from ..base import Completado
 
@@ -30,7 +31,7 @@ class CodexCLI:
                 "para iniciar sesión con ChatGPT, o usa --llm openrouter"
             )
         cmd = [
-            exe, "exec", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+            exe, "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
             "--skip-git-repo-check", "--sandbox", "read-only", "--no-subagents",
             "--disable", "shell_tool", "--disable", "hooks",
             "-c", 'approval_policy="never"', "-c", 'web_search="disabled"',
@@ -66,6 +67,22 @@ class CodexCLI:
                 raise ProviderError(f"`codex exec` no respondió en {TIMEOUT_S} s") from e
             except OSError as e:
                 raise ProviderError(f"No se pudo ejecutar `codex exec`: {e}") from e
+            coste = Coste(
+                real_usd=0.0, modelo=self.modelo or None, detalle="suscripción de ChatGPT"
+            )
+            for linea in resultado.stdout.splitlines():
+                try:
+                    evento = json.loads(linea)
+                except ValueError:
+                    continue
+                if isinstance(evento, dict) and evento.get("type") == "turn.completed":
+                    uso = evento.get("usage")
+                    if isinstance(uso, dict):
+                        coste.tokens = Tokens.desde(
+                            uso, "input_tokens", "output_tokens", uso.get("cached_input_tokens")
+                        )
+            if coste.tokens is not None:
+                anotar_consumo(coste)
             if resultado.returncode:
                 self._error(resultado.returncode, resultado.stderr or resultado.stdout)
             try:
@@ -75,7 +92,7 @@ class CodexCLI:
 
         if not texto.strip():
             raise ProviderError("`codex exec` devolvió un resultado vacío")
-        return Completado(texto=texto, coste=Coste(usd=0.0, detalle="suscripción de ChatGPT"))
+        return Completado(texto=texto, coste=coste)
 
     @staticmethod
     def _error(codigo: int, salida: str) -> None:

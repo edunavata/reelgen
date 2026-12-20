@@ -101,7 +101,10 @@ class PasoVoz(Paso):
     def run(self, ctx: Contexto) -> Coste:
         texto = ctx.guion().texto
         tts: TTSProvider = ctx.proveedor("tts", ctx.cfg.voz.proveedor)
-        res = tts.sintetizar(texto, ctx.ruta(".voz_cruda.mp3"))
+        res = ctx.llamada(
+            self.nombre, tts.nombre, lambda: tts.sintetizar(texto, ctx.ruta(".voz_cruda.mp3")),
+            modelo=ctx.cfg.voz.modelo,
+        )  # fmt: skip
         if len(res.palabras) != len(texto.split()):
             raise ProviderError(f"la voz trae {len(res.palabras)} palabras con tiempo y el guion "
                                 f"tiene {len(texto.split())}")  # fmt: skip
@@ -115,10 +118,10 @@ class PasoVoz(Paso):
         despues = duracion(ctx.ruta("voz.mp3"))
         ctx.log.info("voz: %.1f s, %.1f s sin las pausas largas", antes, despues)
         if despues > ctx.cfg.voz.duracion_max_s:
-            self._excede(ctx, despues, len(texto.split()), res.coste)
+            self._excede(ctx, despues, len(texto.split()))
         return res.coste
 
-    def _excede(self, ctx: Contexto, dur: float, n_palabras: int, coste: Coste) -> None:
+    def _excede(self, ctx: Contexto, dur: float, n_palabras: int) -> None:
         v = ctx.cfg.voz
         aviso = f"La voz dura {dur:.1f} s (maximo {v.duracion_max_s:g} s)"
         ajuste = ctx.ruta("ajuste_guion.txt")
@@ -131,8 +134,6 @@ class PasoVoz(Paso):
                 f"Hazlo mas corto: unas {objetivo} palabras en total como maximo, "
                 "conservando el gancho y el remate.\n",
             )
-            ctx.costes.anadir(self.nombre, coste)
-            ctx.guardar_meta()
             raise GuionLargo(f"{aviso}: rehago el guion mas corto")
         motivo = (
             f"guion {origen_guion}, no se rehace"

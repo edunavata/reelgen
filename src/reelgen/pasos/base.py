@@ -2,15 +2,16 @@
 
 import logging
 import threading
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Literal
 
 import pydantic
 
 from ..artefactos import escribir_atomico, existe, hash_artefacto, sha
 from ..config import Config, Secretos
-from ..costes import Acumulador, Coste
+from ..costes import EVENTOS, Acumulador, Coste, Evento, R, medir_llamada, modalidad
 from ..errores import ConfigError
 from ..http import Http
 from ..modelos import Guion, Meta
@@ -66,6 +67,39 @@ class Contexto:
     def guion(self) -> Guion:
         return leer_guion(self.ruta("guion.json"))
 
+    def registrar(self, evento: Evento) -> None:
+        self.costes.registrar(self.ruta(EVENTOS), self.coste_previo, evento)
+
+    def llamada(
+        self,
+        etapa: str,
+        proveedor: str,
+        operacion: Callable[[], R],
+        *,
+        modelo: str | None = None,
+        escena: int | None = None,
+        reintento: bool = False,
+    ) -> R:
+        modo = modalidad(proveedor)
+        evento = Evento(
+            tipo="proveedor", etapa=etapa, escena=escena, proveedor=proveedor,
+            modalidad=modo, modelo=(modelo or None) if modo != "local" else None,
+            reintentos=int(reintento),
+        )  # fmt: skip
+        return medir_llamada(evento, operacion, self.registrar)
+
+    def reuso(
+        self,
+        etapa: str,
+        *,
+        estado: Literal["cache", "manual", "fijado"] = "cache",
+        escena: int | None = None,
+        duracion_s: float = 0.0,
+    ) -> None:
+        self.registrar(Evento(
+            tipo="reuso", etapa=etapa, escena=escena, estado=estado, duracion_s=duracion_s,
+        ))  # fmt: skip
+
     def guardar_meta(self) -> None:
         with self.lock:
             self.meta.coste_total_usd = round(self.coste_previo + self.costes.total, 4)
@@ -114,6 +148,11 @@ class Paso:
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         """USD aproximados de ejecutarlo. `incierto`: el guion aun no existe y se estima."""
         return 0.0
+
+    def escenas_reutilizadas(
+        self, ctx: Contexto
+    ) -> Iterable[tuple[int, Literal["cache", "manual", "fijado"]]]:
+        return ()
 
     def run(self, ctx: Contexto) -> Coste:
         raise NotImplementedError
