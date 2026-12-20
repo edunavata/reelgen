@@ -15,11 +15,11 @@ Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/dem
 
 - [x] 2 · Inventario y referencias.
 - [x] 3 · Biblioteca 2D y MP4 de 18 s, 1080 × 1920. Inspeccionados seis fotogramas de la [hoja 2D](videos/demos-visuales/hoja-2d.png). [MP4 de motion graphics](videos/demos-visuales/motion-2d.mp4).
-- [ ] 4 · ThreeCanvas determinista y MP4.
+- [x] 4 · ThreeCanvas y cámara por fotograma, calendario con páginas y texturas locales, pila con caída y rebotes analíticos, giro de objetos y partículas reproducibles. Inspeccionada la [hoja 3D](videos/demos-visuales/hoja-3d.png). [MP4 de 14 s a 720 × 1280](videos/demos-visuales/motion-3d.mp4).
 - [ ] 5 · Medición comparativa.
 - [ ] 6 · Capas híbridas.
 - [ ] 7 · Dirección visual opcional en el guion y presupuesto.
 - [ ] 8 · Caché, telemetría y pruebas de compatibilidad.
 - [ ] 9 · Reel de Dani, inspección de fotogramas y correcciones.
 
-TypeScript y el render real de la composición `Demo2D` pasaron con la instalación local. Siguiente tarea: probar ThreeCanvas con calendario, apilado, giro y partículas.
+TypeScript y el render real de la composición `Demo2D` pasaron con la instalación local. El catálogo 3D renderizó con `--gl=swangle` en unos 12–13 s, sin cargar texturas remotas. Siguiente tarea: incorporar el control de recursos y las capas a la composición de producción.
