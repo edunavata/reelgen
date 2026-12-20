@@ -1,0 +1,7 @@
+{
+  "capas": [
+    {"grafico":{"tipo":"tipografia","lineas":["Pizza familiar"],"etiqueta":"UNA NOCHE DE LUNES","estilo":"impacto"},"posicion":"arriba"},
+    {"grafico":{"tipo":"recibo","etiqueta":"PEDIDO","items":["01  pizza familiar","01  extra de queso"],"total":"ENTREGA  /  HOY"}},
+    {"grafico":{"tipo":"sello","texto":"CONFIRMADO"},"posicion":"abajo","desde":0.55}
+  ]
+}

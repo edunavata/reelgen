@@ -16,10 +16,22 @@ Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/dem
 - [x] 2 · Inventario y referencias.
 - [x] 3 · Biblioteca 2D y MP4 de 18 s, 1080 × 1920. Inspeccionados seis fotogramas de la [hoja 2D](videos/demos-visuales/hoja-2d.png). [MP4 de motion graphics](videos/demos-visuales/motion-2d.mp4).
 - [x] 4 · ThreeCanvas y cámara por fotograma, calendario con páginas y texturas locales, pila con caída y rebotes analíticos, giro de objetos y partículas reproducibles. Inspeccionada la [hoja 3D](videos/demos-visuales/hoja-3d.png). [MP4 de 14 s a 720 × 1280](videos/demos-visuales/motion-3d.mp4).
-- [ ] 5 · Medición comparativa.
+- [x] 5 · Comparación renderizada, aislada y medida. [Fotogramas comparados](videos/demos-visuales/experimento/hoja.png).
 - [ ] 6 · Capas híbridas.
 - [ ] 7 · Dirección visual opcional en el guion y presupuesto.
 - [ ] 8 · Caché, telemetría y pruebas de compatibilidad.
 - [ ] 9 · Reel de Dani, inspección de fotogramas y correcciones.
 
 TypeScript y el render real de la composición `Demo2D` pasaron con la instalación local. El catálogo 3D renderizó con `--gl=swangle` en unos 12–13 s, sin cargar texturas remotas. Siguiente tarea: incorporar el control de recursos y las capas a la composición de producción.
+
+## 5 · Comparación reproducible
+
+Tres variantes del mismo pedido. Cada render duró 3 s a 540 × 960 y 30 fps. El tiempo incluye el arranque y empaquetado de Remotion. Los tokens son el tamaño de las salidas representativas calculado localmente con `o200k_base`; se excluyen el catálogo compartido y el prompt.
+
+| Técnica | Tiempo | Tokens | Resultado observado |
+| --- | ---: | ---: | --- |
+| [Código por escena](videos/demos-visuales/experimento/Personalizada.mp4) | 8,08 s | 537 | Control de silueta y encuadre. Necesita revisar, mantener y aislar cada programa. |
+| [Componentes JSON](videos/demos-visuales/experimento/Parametrizada.mp4) | 7,94 s | 124 | Tipografía y recibo legibles, parámetros reutilizables y validables. Sin volumen. |
+| [Composición híbrida](videos/demos-visuales/experimento/Hibrida.mp4) | 9,30 s | 106 | La pizza tridimensional distingue el remate y el sello comunica la acción. Requiere WebGL y encuadre de capas. |
+
+Las tres ejecuciones produjeron MP4. El render aislado detectó que Chromium intentaba descargarse si faltaba una ruta explícita. El script ahora recibe el ejecutable ya instalado y usa un namespace sin red, directorios de código y dependencias de solo lectura y un entorno vacío. La composición de producción recibe JSON validado. El código de prueba queda en `remotion/experimentos/`.
