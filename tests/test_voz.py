@@ -44,7 +44,7 @@ def test_elevenlabs_peticion() -> None:
     assert req.url.path == "/v1/text-to-speech/vozX" and req.headers["xi-api-key"] == "xi-secreta"
     assert json.loads(req.content) == {
         "text": "hola mundo",
-        "model_id": "eleven_v3",
+        "model_id": "eleven_multilingual_v2",
         "voice_settings": {
             "stability": 0.5, "similarity_boost": 0.75, "style": 0.3,
             "use_speaker_boost": True, "speed": 1.0,
@@ -119,7 +119,7 @@ def test_cada_escena_acaba_en_puntuacion_fuerte_y_se_separa_con_pausa() -> None:
         'Lo llama "aprender".',
         "Fin,",
     )
-    v3 = texto_para_voz(g, VozCfg())
+    v3 = texto_para_voz(g, VozCfg(modelo="eleven_v3"))
     assert v3.split("\n\n") == [
         "Nadie pregunto, pero usa Arch.", "¿En serio?", "Y entonces...", 'Lo llama "aprender".', "Fin.",
     ]  # fmt: skip
@@ -131,7 +131,7 @@ def test_cada_escena_acaba_en_puntuacion_fuerte_y_se_separa_con_pausa() -> None:
 
 def test_emociones_solo_con_eleven_v3() -> None:
     g = _guion("Hola.", "Adios.", emociones=("excited", ""))
-    assert texto_para_voz(g, VozCfg()) == "[excited] Hola.\n\nAdios."
+    assert texto_para_voz(g, VozCfg(modelo="eleven_v3")) == "[excited] Hola.\n\nAdios."
     assert "[" not in texto_para_voz(g, VozCfg(modelo="eleven_multilingual_v2"))
 
 
@@ -140,7 +140,7 @@ def test_voice_settings_y_pausas_entran_en_la_huella(tmp_path: Path) -> None:
 
     base = huella(PasoVoz(), ctx_voz(tmp_path))
     for cambio in ({"stability": 0.6}, {"speed": 1.1}, {"use_speaker_boost": False},
-                   {"modelo": "eleven_multilingual_v2"}):  # fmt: skip
+                   {"modelo": "eleven_v3"}):  # fmt: skip
         assert huella(PasoVoz(), ctx_voz(tmp_path, **cambio)) != base, cambio
 
 
@@ -151,3 +151,9 @@ def test_texto_con_parentesis_o_corchetes_no_valida() -> None:
     g = _guion("Uno dos tres.", "Esto (de verdad) pasa.", "[excited] Y mas.")
     errores = " ".join(errores_de_guion(g, GuionCfg()))
     assert "escena 2 tiene parentesis" in errores and "escena 3 tiene parentesis" in errores
+
+
+def test_cambiar_el_modelo_de_voz_no_rehace_el_guion(tmp_path: Path) -> None:
+    (tmp_path / "idea.txt").write_text("idea")
+    a = pipeline.huella(PasoGuion(), ctx_voz(tmp_path))
+    assert pipeline.huella(PasoGuion(), ctx_voz(tmp_path, modelo="eleven_v3")) == a

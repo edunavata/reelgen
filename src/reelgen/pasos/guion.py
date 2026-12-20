@@ -89,7 +89,7 @@ class PasoGuion(Paso):
             # plantilla + reglas, no el texto renderizado: el ritmo medido cambia con el tiempo y no
             # debe invalidar guiones ya hechos (solo afecta a los nuevos)
             "prompt": sha(_plantilla(ctx)[1] + json.dumps(g.model_dump(), sort_keys=True)),
-            "etiquetas_voz": ctx.cfg.voz.modelo == "eleven_v3",
+            # sin el modelo de voz: cambiarlo no rehace el guion (v2 ignora las emociones)
         }
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:

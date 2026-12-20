@@ -63,9 +63,9 @@ class GuionCfg(_Seccion):
 
 class VozCfg(_Seccion):
     proveedor: str = "elevenlabs"
-    # eleven_v3: etiquetas de emocion ([excited]...) y pausas por parrafo; eleven_multilingual_v2:
-    # pausas con <break>, sin etiquetas
-    modelo: Literal["eleven_v3", "eleven_multilingual_v2"] = "eleven_v3"
+    # eleven_multilingual_v2: pausas con <break>, sin etiquetas. eleven_v3: etiquetas de emocion
+    # ([excited]...) y pausas por parrafo, pero en textos largos sonaba robotica y metalica
+    modelo: Literal["eleven_multilingual_v2", "eleven_v3"] = "eleven_multilingual_v2"
     voice_id: str = ""
     # voice_settings de ElevenLabs (entran en la huella de la voz)
     stability: float = 0.5  # menos = mas expresiva (con 0,35 v3 sonaba metalica); mas = monotona
