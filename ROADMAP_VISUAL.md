@@ -1,0 +1,25 @@
+# Generación audiovisual procedural
+
+Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/demos-visuales/` y las carpetas de los reels en `videos/`, fuera del índice de Git.
+
+## 2 · Investigación y preparación
+
+- Revisados README, SPEC, PLAN, el historial y los siete pasos actuales. El PLAN incluye experimentos de etapas anteriores. El flujo activo usa el guion por frases, con generación de retrato e imágenes, clips opcionales y una sola composición Remotion con voz, subtítulos y efectos.
+- Comprobados Remotion 4.0.550, React 19.2 y Node 22. Codex y Claude están instalados. Las pruebas anteriores verificaron `events.jsonl`, `reel costes` y la reanudación. Los cambios de esa ampliación quedaron en su propio commit.
+- El contrato visual será opcional por frase. El montaje conserva el reloj de las palabras y compone capas declarativas con el mismo Remotion. Los medios se seleccionarán antes de llamar a los proveedores. Los componentes tendrán versiones individuales.
+- La guía oficial organiza las reglas de markup, animación, captions y render. Las secuencias ya ofrecen el fotograma local y sirven para sincronizar las entradas con la narración. [Skills de Remotion](https://github.com/remotion-dev/skills) · [Sequence](https://www.remotion.dev/docs/sequence) · [interpolate](https://www.remotion.dev/docs/interpolate)
+- La colección de CloudAI-X cubre geometría, materiales, iluminación y partículas. El plugin oficial de pmndrs remite a ejemplos completos y las reglas de R3F recomiendan reutilizar geometría y materiales. Para vídeo, la animación se deriva de `useCurrentFrame` y se dibuja con ThreeCanvas. [Skills de Three.js](https://github.com/CloudAI-X/threejs-skills) · [Ejemplos de pmndrs](https://github.com/pmndrs/claude-code-plugin/blob/main/skills/examples/SKILL.md) · [Rendimiento de R3F](https://r3f.docs.pmnd.rs/advanced/scaling-performance) · [ThreeCanvas](https://www.remotion.dev/docs/three-canvas)
+- Dependencias compatibles seleccionadas según sus peers. Fiber 9 para React 19 y `@remotion/three` 4.0.550 para la misma versión del motor. [Compatibilidad de Fiber](https://r3f.docs.pmnd.rs/getting-started/installation)
+
+## Estado
+
+- [x] 2 · Inventario y referencias.
+- [ ] 3 · Biblioteca 2D y MP4.
+- [ ] 4 · ThreeCanvas determinista y MP4.
+- [ ] 5 · Medición comparativa.
+- [ ] 6 · Capas híbridas.
+- [ ] 7 · Dirección visual opcional en el guion y presupuesto.
+- [ ] 8 · Caché, telemetría y pruebas de compatibilidad.
+- [ ] 9 · Reel de Dani, inspección de fotogramas y correcciones.
+
+Siguiente tarea: construir la biblioteca 2D y renderizar un catálogo corto para inspeccionar la tipografía, las zonas seguras y el ritmo.
