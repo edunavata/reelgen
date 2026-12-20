@@ -93,6 +93,10 @@ def construir_props(ctx: Contexto) -> dict[str, Any]:
     pop = listar_audio(raiz() / "assets" / "sfx", "pop_") if c.sfx else []
     if pop:
         shutil.copy(pop[0], media / "pop.mp3")
+    whoosh_src = raiz() / "assets" / "sfx" / "whoosh_1.mp3"
+    whoosh = whoosh_src if c.sfx and whoosh_src.exists() else None
+    if whoosh:
+        shutil.copy(whoosh, media / "whoosh.mp3")
     cancion = musica(ctx, g)
     if cancion and cancion.parent != ctx.carpeta:
         shutil.copy(cancion, media / f"musica{cancion.suffix}")
@@ -126,6 +130,9 @@ def construir_props(ctx: Contexto) -> dict[str, Any]:
         "golpes": golpes(g, pals) if pop else [],
         "pop": "media/pop.mp3" if pop else None,
         "volSfx": c.vol_sfx,
+        "cambios": [d for d, _ in tramos[1:]] if whoosh else [],
+        "whoosh": "media/whoosh.mp3" if whoosh else None,
+        "volWhoosh": c.vol_whoosh,
         "subtitulos": {
             "tamano": s.tamano,
             "color": f"#{s.color_activo}",
@@ -154,7 +161,7 @@ def renderizar(ctx: Contexto, props: dict[str, Any], destino: Path) -> None:
 
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 9
+    version = 10
     entradas = ("guion.json", "voz.mp3", "palabras.json", "img_*", "anim_*", "musica.*")
     salidas = ("reel.mp4",)
 
@@ -163,6 +170,10 @@ class PasoMontaje(Paso):
         rev = leer_revision(ctx)
         h["titular"] = [rev.titular, rev.titular_img]
         h["remotion"] = hash_artefacto(raiz() / REMOTION / "src", "*.tsx")
+        if ctx.cfg.montaje.sfx:
+            sfx = raiz() / "assets" / "sfx"
+            h["whoosh"] = hash_artefacto(sfx, "whoosh_1.mp3")
+            h["pop"] = hash_artefacto(sfx, "pop_*.mp3")
         h["musica_catalogo"] = (
             None if ficheros(ctx.carpeta, "musica.*") else str(musica(ctx, ctx.guion()))
         )

@@ -100,8 +100,9 @@ class MontajeCfg(_Seccion):
     titular: bool = True
     musica: bool = True  # sin musica.mp3 en el video, una del catalogo segun el guion
     vol_musica: float = 0.11
-    sfx: bool = True  # pop en las palabras `clave`
+    sfx: bool = True  # pop en las palabras `clave` y whoosh en los cambios de frase
     vol_sfx: float = 0.35
+    vol_whoosh: float = pydantic.Field(0.15, ge=0, le=1)
     semilla: int | None = None  # None: derivada de la idea (reproducible)
 
 
@@ -226,7 +227,7 @@ OBSOLETAS = {
     *(f"montaje.{k}" for k in (
         "zoom", "movimiento", "codec", "preset", "preset_nvenc", "punch", "punch_s", "punch_zoom",
         "titular_s", "barra_progreso", "barra_altura", "techo_db", "ducking", "ducking_ratio",
-        "musica_fade_in_s", "musica_fade_out_s", "vol_whoosh", "vol_pop", "vol_transicion")),
+        "musica_fade_in_s", "musica_fade_out_s", "vol_pop", "vol_transicion")),
 }  # fmt: skip
 
 

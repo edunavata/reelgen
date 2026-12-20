@@ -70,8 +70,10 @@ def test_catalogo_y_eleccion_por_animo(tmp_path: Path) -> None:
 def hecho(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Contexto:
     """Un video con todo generado (falsos) hasta las imagenes."""
     home = tmp_path / "home"
-    for d in ("formatos", "prompts", "assets/fuentes", "assets/sfx"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(RAIZ / d, home / d)
+    sfx = home / "assets" / "sfx"
+    sfx.mkdir()
     monkeypatch.setenv("REELGEN_HOME", str(home))
     v = tmp_path / "v"
     v.mkdir()
@@ -85,6 +87,7 @@ def hecho(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Contexto:
 
 
 def test_props_solo_anima_lo_marcado_y_parte_lo_demas(hecho: Contexto) -> None:
+    (montaje.raiz() / "assets/sfx/pop_1.mp3").write_bytes(b"pop")
     pipeline.ejecutar(hecho, hasta="animacion")
     assert sorted(p.name for p in hecho.carpeta.glob("anim_*")) == ["anim_02.mp4", "anim_06.mp4"]
     p = construir_props(hecho)
@@ -96,6 +99,36 @@ def test_props_solo_anima_lo_marcado_y_parte_lo_demas(hecho: Contexto) -> None:
     assert p["frases"] == [len(f.texto.split()) for f in hecho.guion().frases]
     assert p["titular"] == "TRES CORAZONES" and p["titularY"] in montaje.FRANJAS.values()
     assert (hecho.carpeta / "media" / "fuente.otf").exists() and p["pop"] == "media/pop.mp3"
+
+
+def test_whoosh_solo_en_cambios_de_frase(hecho: Contexto) -> None:
+    archivo = montaje.raiz() / "assets/sfx/whoosh_1.mp3"
+    paso = montaje.PasoMontaje()
+    inicial = pipeline.huella(paso, hecho)
+    archivo.write_bytes(b"whoosh")
+    con_audio = pipeline.huella(paso, hecho)
+    assert inicial != con_audio
+    archivo.write_bytes(b"otro")
+    assert pipeline.huella(paso, hecho) != con_audio
+    p = construir_props(hecho)
+    assert p["whoosh"] == "media/whoosh.mp3" and (hecho.carpeta / "media" / "whoosh.mp3").exists()
+    assert p["volWhoosh"] == pytest.approx(0.15)
+    assert len(p["cambios"]) == len(hecho.guion().frases) - 1
+    assert len(p["cambios"]) < len(p["planos"]) - 1  # no suena en cortes de una misma frase
+    assert p["cambios"][0] > 0 and p["cambios"] == sorted(p["cambios"])
+    cortes_internos = {pl["desde"] for pl in p["planos"] if pl["cerca"]}
+    assert not (set(p["cambios"]) & cortes_internos)
+
+    archivo.unlink()
+    sin_archivo = construir_props(hecho)
+    assert sin_archivo["whoosh"] is None and sin_archivo["cambios"] == []
+
+    hecho.cfg = hecho.cfg.model_copy(
+        update={"montaje": hecho.cfg.montaje.model_copy(update={"sfx": False})}
+    )
+    archivo.write_bytes(b"whoosh")
+    sin_sfx = construir_props(hecho)
+    assert sin_sfx["whoosh"] is None and sin_sfx["cambios"] == []
 
 
 def test_titular_de_la_revision_solo_si_es_de_esta_imagen(hecho: Contexto) -> None:
@@ -153,6 +186,7 @@ def test_sin_remotion_instalado_error_accionable(
 @pytest.mark.integration
 def test_render_real_con_remotion(hecho: Contexto) -> None:
     """Necesita `npm ci --prefix remotion`. ~15 s."""
+    shutil.copy(hecho.ruta("voz.mp3"), montaje.raiz() / "assets/sfx/whoosh_1.mp3")
     (Path(os.environ["REELGEN_HOME"]) / "remotion").symlink_to(RAIZ / "remotion")
     pipeline.ejecutar(hecho)
     reel = hecho.carpeta / "reel.mp4"
