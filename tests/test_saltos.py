@@ -17,6 +17,7 @@ from reelgen import pipeline
 from reelgen.config import Secretos, cargar
 from reelgen.pasos.base import Contexto
 from reelgen.pasos.montaje import PasoMontaje, Receta, receta_de
+from reelgen.providers.llm.fake import storyboard
 
 # respecto a la mediana de los 6 fotogramas vecinos
 MAX_DESPLAZAMIENTO = 0.0015  # fraccion del ancho (1,6 px a 1080; zoompan necesitaba 5 px)
@@ -63,7 +64,10 @@ def test_sin_saltos_dentro_de_una_escena(tmp_path: Path, movimiento: str) -> Non
         p for k, p in enumerate(receta.planos) if k == 0 or receta.planos[k - 1].escena != p.escena
     ]
     assert len(receta.planos) > len(escenas) and receta.golpes  # hay planos partidos y golpes
-    assert all(p.mapa for p in receta.planos) == (movimiento == "parallax")
+    # con parallax, solo las escenas que el storyboard marca (mapa plano: sin parallax)
+    con = [e for e, x in enumerate(storyboard()["escenas"]) if x["parallax"]]
+    esperado = con if movimiento == "parallax" else []
+    assert sorted({p.escena for p in receta.planos if p.mapa}) == esperado
     cortes = {p.f0 for p in escenas}
     ancho, d = ctx.cfg.montaje.ancho, ctx.cfg.montaje.punch_s
 

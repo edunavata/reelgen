@@ -1,6 +1,7 @@
 """Imagenes falsas: `testsrc2` vertical con un tono distinto por escena."""
 
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 from ...errores import ProviderError
@@ -13,7 +14,7 @@ class FakeImages:
     def __init__(self, **_: object) -> None:
         pass
 
-    def generar(self, prompt: str, destino: Path) -> Imagen:
+    def generar(self, prompt: str, destino: Path, referencias: Sequence[Path] = ()) -> Imagen:
         ruta = destino.with_suffix(".png")
         tono = sum(map(ord, prompt)) % 360
         cmd = [

@@ -71,7 +71,7 @@ class Fallona:
         self.llamadas: list[str] = []
         self.lock = threading.Lock()
 
-    def generar(self, prompt: str, destino: Path) -> Imagen:
+    def generar(self, prompt: str, destino: Path, referencias: object = ()) -> Imagen:
         with self.lock:
             self.llamadas.append(destino.name)
         if destino.name == "img_03":
@@ -100,7 +100,7 @@ def test_fallo_claro_y_reanudable(tmp_path: Path) -> None:
 
     # al reanudar (proveedor ya bueno) solo se piden las que faltan
     class Buena(Fallona):
-        def generar(self, prompt: str, destino: Path) -> Imagen:
+        def generar(self, prompt: str, destino: Path, referencias: object = ()) -> Imagen:
             self.llamadas.append(destino.name)
             ruta = destino.with_suffix(".png")
             ruta.write_bytes(b"y")

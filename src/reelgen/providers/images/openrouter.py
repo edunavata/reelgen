@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,12 @@ from ..base import Imagen
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 INTENTOS_SIN_IMAGEN = 3  # el modelo a veces contesta solo texto: se vuelve a pedir
+MAX_REFERENCIAS = 3  # gemini-2.5-flash-image admite 3 imagenes de entrada (input_references)
+
+
+def data_url(ruta: Path) -> str:
+    mime = "image/jpeg" if ruta.suffix.lower() in (".jpg", ".jpeg") else "image/png"
+    return f"data:{mime};base64,{base64.b64encode(ruta.read_bytes()).decode()}"
 
 
 def extraer_imagen(resp: dict[str, Any]) -> tuple[bytes, str]:
@@ -35,12 +42,20 @@ class OpenRouterImages:
     def __init__(self, *, cfg: Config, secretos: Secretos, http: Http, **_: Any) -> None:
         self.cfg, self.secretos, self.http = cfg, secretos, http
 
-    def generar(self, prompt: str, destino: Path) -> Imagen:
+    def generar(self, prompt: str, destino: Path, referencias: Sequence[Path] = ()) -> Imagen:
         clave = self.secretos.exigir("OPENROUTER_API_KEY")
         c = self.cfg.imagenes
+        texto = f"Generate an image: {prompt}"
+        # imagenes de entrada: partes image_url con data URL, despues del texto (doc de OpenRouter)
+        contenido: str | list[dict[str, Any]] = texto
+        if referencias:
+            contenido = [{"type": "text", "text": texto}] + [
+                {"type": "image_url", "image_url": {"url": data_url(r)}}
+                for r in referencias[:MAX_REFERENCIAS]
+            ]
         cuerpo = {
             "model": c.modelo,
-            "messages": [{"role": "user", "content": f"Generate an image: {prompt}"}],
+            "messages": [{"role": "user", "content": contenido}],
             "modalities": ["image", "text"],
             "image_config": {"aspect_ratio": c.aspect_ratio},
         }

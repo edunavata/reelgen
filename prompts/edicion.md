@@ -13,6 +13,7 @@ Musica: solo si la entrada trae `musica`. Elige UNA cancion cuyo animo y energia
 
 Principios: MENOS ES MAS. Ante la duda, no pongas efecto.
 - Los efectos marcan la ESTRUCTURA del reel (gancho, re-enganche, revelacion principal, cierre), no cada dato. Debe haber tramos tranquilos, sin ningun efecto.
+- Si una escena trae `movimiento`, ese movimiento ya lo decidio el storyboard: copialo tal cual y elige solo su intensidad.
 - El movimiento acompana el tono: "suave" para explicar, "media" (y mas dinamico) solo para revelar. "fijo" es valido para escenas de calma. Evita repetir el mismo movimiento en escenas seguidas.
 - Una entrada en `escenas` por cada escena (de 1 a N), sin saltarte ninguna.
 - Los eventos se anclan a un INDICE de palabra, nunca a segundos. `motivo` es obligatorio: una frase que explique por que ese efecto va ahi.

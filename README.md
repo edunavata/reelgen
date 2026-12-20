@@ -23,7 +23,7 @@ La voz: la API gratuita de ElevenLabs no admite voces de la libreria (error 402)
 
 ```bash
 reel "los pulpos tienen tres corazones"       # todo automatico
-reel "idea" --hasta guion                     # parar tras un paso (guion, voz, subtitulos, edicion, imagenes, profundidad, montaje)
+reel "idea" --hasta guion                     # parar tras un paso (storyboard, guion, personaje, voz, subtitulos, edicion, imagenes, profundidad, montaje)
 reel "idea" --revisar                         # para tras el guion, abre $EDITOR con guion.json y sigue al cerrarlo
 reel "idea" --llm openrouter --formato top5   # otro backend de guion / otro preset
 reel "mi amigo Dani y sus siestas" --formato humor   # satira y vacile entre amigos
@@ -50,8 +50,8 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 |---|---|
 | `reel lista` | Tabla de videos: fecha, titulo, duracion, estado (completo / pendiente) y coste acumulado |
 | `reel estado [video]` | Tabla de piezas con su origen y estado, y coste estimado de lo pendiente |
-| `reel usar [video] voz\|imagen:N\|musica\|edicion <archivo>` | Mete una pieza tuya (audio a mp3, imagen fija recortada a 9:16 (las animadas se rechazan), edicion.json validado) |
-| `reel fijar [video] guion\|voz\|edicion\|imagen:N` | Congela una pieza generada |
+| `reel usar [video] voz\|imagen:N\|personaje\|musica\|edicion <archivo>` | Mete una pieza tuya (audio a mp3, imagen fija recortada a 9:16 (las animadas se rechazan), edicion.json validado) |
+| `reel fijar [video] storyboard\|guion\|personaje\|voz\|edicion\|imagen:N` | Congela una pieza generada |
 | `reel soltar [video] <pieza>` | Vuelve a origen generado (una pieza manual se regenerara) |
 | `reel rehacer [video] <pieza>` | Regenera una pieza o un paso entero; si esta fijada o es manual pide confirmacion |
 | `reel texto [video]` | Narracion lista para pegar |
@@ -66,13 +66,19 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Errores:** una linea en rojo y salida 1; `--debug` muestra el traceback.
 
+**Palabras fantasma:** las palabras que Whisper se inventa en el silencio del final del audio (detectado con `silencedetect`) o que no se parecen a ninguna del guion se descartan antes de alinear.
+
 **Voz manual:** si su transcripcion no coincide con el guion, se avisa y para ese video los subtitulos usan el texto de Whisper (sin correccion ortografica).
 
 ## Hecho para enganchar
 
 **Guion** (`prompts/curiosidad.md`, preset `top5` para cuenta atras 5 a 1, preset `humor` con `prompts/humor.md`: satira y vacile entre amigos, datos inventados exagerados hasta el absurdo (nunca con pinta de estadistica real), sin `aviso`, narrador de folleto entusiasta que contrasta con lo que cuenta y cierre en bucle): 25-30 s (`[guion] duracion_min_s/max_s`), `titular` de 2-5 palabras, 1-2 palabras de `enfasis` por escena (literales del texto, se validan) y un re-enganche obligatorio hacia la mitad (`reenganche`). Los limites de palabras salen de la duracion y del **ritmo medido** de tu voz: cada vez que se genera voz se guardan las palabras/s por `voice_id` en `estado.json` (local, fuera de git); con voz manual, por video. El paso guion usa el valor medido si existe.
 
-**Guion en etapas** (`[guion]`): primero `premisas = 8` angulos distintos para la idea y se elige el mas fuerte con su motivo (`premisas.json`); luego `candidatos = 3` guiones para esa premisa, que un critico (otra llamada al LLM, `prompts/critico.md`) puntua en gancho, sorpresa, ritmo y remate; se queda el mejor y los demas, con sus notas, van a `candidatos.json`; por ultimo `pulido = true` quita relleno y afila el remate sin cambiar escenas, re-enganche ni imagenes (`prompts/pulido.md`). Si una etapa falla se sigue sin ella; si ningun candidato cumple las reglas, un solo intento como antes. `premisas = 0`, `candidatos = 1`, `pulido = false` es el guion de una sola llamada. Los prompts piden escribir para el oido: frases cortas, comas donde se respira, puntos suspensivos para las pausas dramaticas, sin parentesis ni incisos (se valida).
+**Storyboard** (`storyboard.json`, pieza propia: `estado`, `fijar`, `rehacer`): antes de escribir las frases, el LLM elige la premisa y planifica la historia (`prompts/storyboard.md`): una ficha visual (personaje protagonista con aspecto y ropa fijos, escenarios recurrentes y estilo comun) y, por escena, que pasa, que se ve, en que escenario, el plano (general, medio, primer plano, detalle), la camara (`push_in`, `pull_out`, `pan_lateral`, `estatico`) con su motivo y si lleva parallax. El guion se escribe a partir de el (una escena por plan) y la camara de cada escena sale de el (el editor sigue eligiendo intensidad, efectos y musica). `--revisar` lo muestra y abre `guion.json` y `storyboard.json`: si solo editas el storyboard, el guion se reescribe desde el. Los videos anteriores al storyboard siguen como estaban (`reel rehacer storyboard` se lo crea).
+
+**Coherencia visual:** cada prompt de imagen lleva la ficha del personaje y del escenario, identica en todas las escenas, y el plano; con parallax pide composicion con primer plano, plano medio y fondo. Primero se genera un retrato del personaje (`personaje.png`, pieza propia, `reel usar personaje <archivo>` para poner el tuyo), que se manda como imagen de referencia en cada escena donde sale; si un escenario se repite, la primera imagen de ese escenario tambien va de referencia.
+
+**Guion en etapas** (`[guion]`): primero `premisas = 8` angulos distintos para la idea y se elige el mas fuerte con su motivo (`premisas.json`); luego `candidatos = 3` guiones para esa premisa, que un critico (otra llamada al LLM, `prompts/critico.md`) puntua en gancho, sorpresa, ritmo, remate y coherencia (la historia se sigue sin saltos, la ficha se respeta y cada prompt cuenta lo que dice su frase); se queda el mejor y los demas, con sus notas, van a `candidatos.json`; por ultimo `pulido = true` quita relleno y afila el remate sin cambiar escenas, re-enganche ni imagenes (`prompts/pulido.md`); el critico puntua la version pulida frente a la anterior y, si baja la coherencia, se queda la anterior. Si una etapa falla se sigue sin ella; si ningun candidato cumple las reglas, un solo intento como antes. `premisas = 0`, `candidatos = 1`, `pulido = false` es el guion de una sola llamada. Los prompts piden escribir para el oido: frases cortas, comas donde se respira, puntos suspensivos para las pausas dramaticas, sin parentesis ni incisos (se valida).
 
 **Voz** (`[voz]`): `modelo = "eleven_multilingual_v2"` por defecto, sin etiquetas de emocion; `"eleven_v3"` es la alternativa (el guion anade una `emocion` por escena, `[excited]`, `[sarcastic]`..., que va delante del texto), pero en textos largos sonaba robotica y metalica. Cada escena se manda acabada en punto, interrogacion o exclamacion y separada de la siguiente con una pausa real: `<break time="0.4s"/>` en v2 (`pausa_s`), parrafo aparte en v3 (no admite `<break>`). `voice_settings`: `stability = 0.5`, `similarity_boost = 0.75`, `style = 0.3`, `use_speaker_boost = true`, `speed = 1.0`. El texto enviado y estos ajustes entran en la huella de la voz.
 
@@ -80,7 +86,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 **Profundidad** (paso `profundidad`, pieza `profundidad`): un mapa `profundidad_NN.png` por imagen (gris de 16 bits, blanco = cerca) con Depth Anything V2 small en GPU (`[profundidad] proveedor = "depth_anything"`, el modelo se descarga de Hugging Face la primera vez). Huella por escena: cambiar una imagen recalcula solo su mapa. Se puede `fijar`, `soltar` y `rehacer profundidad`; para retocar un mapa, sustituye su png y fijala.
 
-**Movimiento** (`[montaje] movimiento`): `"parallax"` (por defecto) desplaza cada pixel segun su profundidad: el primer plano se mueve mas que el fondo en paneos y zooms. `[parallax] amplitud = 0.03` (fraccion del ancho; sobreescala la imagen lo justo para no ver bordes), `suavizado = 0.008` (dilata y difumina el mapa en los contornos para que no se desgarren) y `umbral_uniforme = 0.15` (un mapa que varia menos va sin parallax). `"plano"` no calcula mapas ni necesita GPU. El render es propio (OpenCV, subpixel, un clip por plano en `clips/` cacheado por su huella); la pasada final de ffmpeg anade golpes de zoom, subtitulos y audio.
+**Movimiento** (`[montaje] movimiento`): `"parallax"` (por defecto) desplaza cada pixel segun su profundidad: el primer plano se mueve mas que el fondo en paneos y zooms. `[parallax] amplitud = 0.03` (fraccion del ancho; sobreescala la imagen lo justo para no ver bordes), `suavizado = 0.008` (dilata y difumina el mapa en los contornos para que no se desgarren) y `umbral_uniforme = 0.15` (un mapa que varia menos va sin parallax). En los planos con parallax, `desenfoque = 0.005` desenfoca el fondo segun la profundidad con el foco en el primer plano y `vineta = 0.25` oscurece suavemente los bordes (0 los desactiva). Solo llevan parallax las escenas que el storyboard marca. `"plano"` no calcula mapas ni necesita GPU. El render es propio (OpenCV, subpixel, un clip por plano en `clips/` cacheado por su huella); la pasada final de ffmpeg anade golpes de zoom, subtitulos y audio.
 
 **Montaje** (`[montaje]`): ningun plano dura mas de `plano_max_s` (3,0); las escenas largas se parten en planos y el movimiento es continuo (el segundo plano sigue el mismo recorrido con el mismo encuadre, sin saltos ni sonido); `zoom` base 0,06; golpe de zoom (`punch_s` 0,4 s con entrada y salida suaves, `punch_zoom` +4 %) solo en los eventos `golpe_zoom`; titular grande centrado ~1,5 s (`titular`); barra de progreso fina abajo (`barra_progreso`, `barra_altura`).
 

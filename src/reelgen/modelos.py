@@ -118,15 +118,75 @@ class Edicion(BaseModel):
     musica: EleccionMusica | None = None
 
 
-def errores_de_guion(g: Guion, r: "GuionCfg", wps: float | None = None) -> list[str]:
-    """Reglas del guion. Los mensajes se devuelven tal cual al LLM en los reintentos."""
+class Personaje(BaseModel):
+    nombre: str = Field(min_length=1)
+    descripcion: str = Field(min_length=10)  # en ingles: aspecto, ropa y rasgos fijos
+
+
+class Escenario(BaseModel):
+    id: str = Field(min_length=1)
+    descripcion: str = Field(min_length=10)  # en ingles
+
+
+class PlanEscena(BaseModel):
+    que_pasa: str = Field(min_length=1)
+    que_se_ve: str = Field(min_length=1)  # en ingles
+    escenario: str = ""  # id de `escenarios`; "" si no es ninguno recurrente
+    personaje: bool = False  # sale el protagonista
+    plano: Literal["general", "medio", "primer_plano", "detalle"]
+    camara: Literal["push_in", "pull_out", "pan_lateral", "estatico"]
+    motivo: str = Field(min_length=3)  # por que esa camara
+    parallax: bool = False
+
+
+class Storyboard(BaseModel):
+    """Contenido de `storyboard.json`: ficha visual comun y plan de cada escena."""
+
+    premisa: str = ""
+    personaje: Personaje | None = None
+    escenarios: list[Escenario] = []
+    estilo: str = Field(min_length=1)
+    escenas: list[PlanEscena] = Field(min_length=1)
+
+
+def errores_de_storyboard(sb: Storyboard, r: "GuionCfg") -> list[str]:
+    e: list[str] = []
+    n = len(sb.escenas)
+    if not r.escenas_min <= n <= r.escenas_max:
+        e.append(f"tienes {n} escenas, debe haber entre {r.escenas_min} y {r.escenas_max}")
+    ids = {x.id for x in sb.escenarios}
+    for i, p in enumerate(sb.escenas, 1):
+        if p.escenario and p.escenario not in ids:
+            e.append(
+                f"la escena {i} usa el escenario {p.escenario!r}, que no esta en {sorted(ids)}"
+            )
+        if p.personaje and sb.personaje is None:
+            e.append(f"la escena {i} tiene personaje pero no hay ficha de `personaje`")
+        if p.parallax and p.plano == "detalle":
+            e.append(f"la escena {i} es un plano detalle: el parallax no funciona ahi")
+        if p.parallax and p.camara == "estatico":
+            e.append(
+                f"la escena {i} es estatica: el parallax solo se ve con la camara en movimiento"
+            )
+    return e
+
+
+def errores_de_guion(
+    g: Guion, r: "GuionCfg", wps: float | None = None, n_escenas: int | None = None
+) -> list[str]:
+    """Reglas del guion. Los mensajes se devuelven tal cual al LLM en los reintentos.
+
+    `n_escenas`: las que fija el storyboard (en vez del rango de la config)."""
     e: list[str] = []
     lo, hi = r.limites_palabras(wps)
     total = palabras(g.texto)
     if not lo <= total <= hi:
         e.append(f"tienes {total} palabras en total, debe haber entre {lo} y {hi}")
     n = len(g.escenas)
-    if not r.escenas_min <= n <= r.escenas_max:
+    if n_escenas is not None:
+        if n != n_escenas:
+            e.append(f"tienes {n} escenas y el storyboard tiene {n_escenas}: una por cada plan")
+    elif not r.escenas_min <= n <= r.escenas_max:
         e.append(f"tienes {n} escenas, debe haber entre {r.escenas_min} y {r.escenas_max}")
     if g.gancho.strip() != g.escenas[0].texto.strip():
         e.append("el gancho debe ser identico a escenas[0].texto")

@@ -1,5 +1,6 @@
 """Contratos de los proveedores. Los pasos solo hablan con estos Protocols."""
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -49,8 +50,9 @@ class TTSProvider(Protocol):
 class ImageProvider(Protocol):
     nombre: str
 
-    def generar(self, prompt: str, destino: Path) -> Imagen:
-        """`destino` no lleva extension: el proveedor la elige segun lo que reciba."""
+    def generar(self, prompt: str, destino: Path, referencias: Sequence[Path] = ()) -> Imagen:
+        """`destino` no lleva extension: el proveedor la elige segun lo que reciba.
+        `referencias`: imagenes de entrada (personaje, escenario) que el modelo debe respetar."""
         ...
 
 

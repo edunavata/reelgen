@@ -178,7 +178,8 @@ def test_guion_fijado_no_llama_al_llm(home: Path) -> None:
     ctx = contexto_fake(home)
     ctx.meta.origen["guion"] = "fijado"
     (video(home) / "idea.txt").write_text("una idea completamente distinta\n")
-    assert pipeline.ejecutar(ctx, hasta="guion") == {"guion": "fijado"}
+    # el storyboard se rehace con la idea nueva, pero el guion fijado no se toca
+    assert pipeline.ejecutar(ctx, hasta="guion") == {"storyboard": "hecho", "guion": "fijado"}
 
 
 # --- conversiones de ficheros manuales --------------------------------------------------------
@@ -279,10 +280,12 @@ def test_coste_estimado_con_proveedores_reales(tmp_path: Path) -> None:
     ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
     plan = pipeline.calcular_plan(ctx)
     assert plan.pasos == [
-        "guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad", "montaje"
+        "storyboard", "guion", "personaje", "voz", "subtitulos", "edicion", "imagenes",
+        "profundidad", "montaje",
     ]  # fmt: skip
-    # voz: 27,5 s (media de 25-30) * 2,9 pal/s * 6,3 car/pal = 502 car * 0,18/1000; imagenes: 10 * 0,039
-    assert plan.coste_usd == pytest.approx(502 * 0.18 / 1000 + 10 * 0.039, rel=0.02)
+    # voz: 27,5 s (media de 25-30) * 2,9 pal/s * 6,3 car/pal = 502 car * 0,18/1000;
+    # imagenes: 10 escenas + el retrato del personaje, a 0,039
+    assert plan.coste_usd == pytest.approx(502 * 0.18 / 1000 + 11 * 0.039, rel=0.02)
     assert plan.coste_usd > Config().cli.confirmar_si_coste_usd
 
 
@@ -602,3 +605,17 @@ def test_revisar_sin_terminal_falla_antes_de_crear_nada(
     r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
     assert r.exit_code != 0 and "necesita una terminal" in r.output
     assert not (vacio / "videos").exists()
+
+
+def test_revisar_muestra_el_storyboard_y_fija_el_que_edites(
+    vacio: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # el editor recibe guion.json y storyboard.json; aqui solo se cambia el storyboard ($2)
+    editor(tmp_path, monkeypatch, """sed -i 's/"nombre": "Pulpo"/"nombre": "Paco"/' "$2\"""")
+    r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
+    assert r.exit_code == 0, r.output
+    assert "Personaje: Pulpo" in r.output and "push_in" in r.output  # se muestra antes de editar
+    v = video(vacio)
+    assert json.loads((v / "storyboard.json").read_text())["personaje"]["nombre"] == "Paco"
+    assert meta(vacio).origen == {"storyboard": "fijado"} and (v / "reel.mp4").exists()
+    assert (v / "personaje.png").exists()

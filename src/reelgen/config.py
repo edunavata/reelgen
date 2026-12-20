@@ -135,6 +135,10 @@ class ParallaxCfg(_Seccion):
     # radio del suavizado del mapa (fraccion del ancho): evita desgarros en los contornos
     suavizado: float = 0.008
     umbral_uniforme: float = 0.15  # si el mapa varia menos (p98 - p2), la escena va sin parallax
+    # en los planos con parallax: desenfoque del fondo segun la profundidad, con el foco en el
+    # primer plano (sigma maximo, fraccion del ancho; 0 = sin) y vineta suave (0 = sin)
+    desenfoque: float = 0.005
+    vineta: float = 0.25
 
 
 class MontajeCfg(_Seccion):

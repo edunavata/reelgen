@@ -25,10 +25,12 @@ from ..modelos import (
     Evento,
     Guion,
     Palabra,
+    Storyboard,
     indices_de_escena,
 )
 from ..providers.base import LLMProvider
 from .base import Contexto, Paso, semilla_de
+from .guion import leer_storyboard
 from .montaje import catalogo_musica, preferidas
 
 
@@ -214,11 +216,40 @@ def render_prompt(c: EdicionCfg) -> str:
     return env.from_string(_plantilla(c)).render(**c.model_dump())
 
 
+CAMARA = {"push_in": "zoom_in", "pull_out": "zoom_out", "estatico": "fijo"}
+
+
+def movimientos_del_storyboard(sb: Storyboard) -> list[str]:
+    """Movimiento por escena segun su camara; las panoramicas alternan de sentido."""
+    out, pans = [], 0
+    for p in sb.escenas:
+        if p.camara == "pan_lateral":
+            out.append("pan_der" if pans % 2 == 0 else "pan_izq")
+            pans += 1
+        else:
+            out.append(CAMARA[p.camara])
+    return out
+
+
+def aplicar_storyboard(ed: Edicion, sb: Storyboard | None) -> Edicion:
+    """La camara la decide el storyboard; el editor conserva la intensidad y los efectos."""
+    if sb is None or len(sb.escenas) != len(ed.escenas):
+        return ed
+    movs = movimientos_del_storyboard(sb)
+    escenas = [e.model_copy(update={"movimiento": movs[e.escena - 1]}) for e in ed.escenas]
+    return ed.model_copy(update={"escenas": escenas})
+
+
 def entrada_llm(
-    g: Guion, pals: list[Palabra], c: EdicionCfg, catalogo: Catalogo | None = None
+    g: Guion,
+    pals: list[Palabra],
+    c: EdicionCfg,
+    catalogo: Catalogo | None = None,
+    sb: Storyboard | None = None,
 ) -> str:
     inicios = indices_de_escena([x.texto for x in g.escenas], len(pals))
     musica = {"musica": [{"archivo": k, **v} for k, v in catalogo.items()]} if catalogo else {}
+    movs = movimientos_del_storyboard(sb) if sb and len(sb.escenas) == len(g.escenas) else None
     return json.dumps(
         {
             "titular": g.titular,
@@ -229,6 +260,7 @@ def entrada_llm(
                     "texto": x.texto,
                     "enfasis": x.enfasis,
                     "palabra_inicio": inicios[i],
+                    **({"movimiento": movs[i]} if movs else {}),
                 }
                 for i, x in enumerate(g.escenas)
             ],
@@ -301,7 +333,7 @@ class PasoEdicion(Paso):
     nombre = "edicion"
     pieza = "edicion"
     version = 1
-    entradas = ("guion.json", "palabras.json")
+    entradas = ("guion.json", "palabras.json", "storyboard.json")
     salidas = ("edicion.json",)
 
     def proveedor(self, ctx: Contexto) -> str:
@@ -310,12 +342,15 @@ class PasoEdicion(Paso):
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.guion()  # los prompts de imagen no afectan a la edicion
-        return {
+        h: dict[str, Any] = {
             "palabras": hash_artefacto(ctx.carpeta, "palabras.json"),
             "textos": [(e.texto, e.enfasis) for e in g.escenas],
             "titular": g.titular,
             "reenganche": g.reenganche,
         }
+        if sb := leer_storyboard(ctx):  # sin storyboard (videos de antes), la huella de siempre
+            h["camaras"] = [p.camara for p in sb.escenas]
+        return h
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         c = ctx.cfg.edicion
@@ -343,6 +378,7 @@ class PasoEdicion(Paso):
     def run(self, ctx: Contexto) -> Coste:
         c, g = ctx.cfg.edicion, ctx.guion()
         pals = leer_palabras(ctx.carpeta)
+        sb = leer_storyboard(ctx)
         coste = Coste()
         ed: Edicion | None = None
         if c.modo == "llm":
@@ -356,7 +392,7 @@ class PasoEdicion(Paso):
             llm: LLMProvider = ctx.proveedor("llm", c.proveedor, cfg=cfg)
             catalogo = preferidas(catalogo_musica(), c.animo_preferido)
             ed, coste, errores = pedir_edicion(
-                llm, render_prompt(c), entrada_llm(g, pals, c, catalogo), g, pals, c, ctx.log,
+                llm, render_prompt(c), entrada_llm(g, pals, c, catalogo, sb), g, pals, c, ctx.log,
                 catalogo,
             )  # fmt: skip
             if ed is None:
@@ -368,6 +404,7 @@ class PasoEdicion(Paso):
         via = c.modo
         if ed is None:
             ed, via = edicion_sobria(g, pals, c, semilla_de(ctx)), "sobrio"
+        ed = aplicar_storyboard(ed, sb)
         cuenta = {
             t: sum(1 for v in ed.eventos if v.tipo == t)
             for t in ("golpe_zoom", "pop", "whoosh", "transicion")

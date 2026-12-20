@@ -76,6 +76,24 @@ def cargar_mapa(ruta: Path, w: int, h: int, par: ParallaxCfg) -> np.ndarray | No
     return out
 
 
+def retocar(img: np.ndarray, mapa: np.ndarray, par: ParallaxCfg) -> np.ndarray:
+    """Profundidad de campo (el fondo se desenfoca segun el mapa; el primer plano, nitido) y
+    vineta suave. Se aplica a la imagen fuente: el parallax mueve la imagen ya retocada."""
+    h, w = img.shape[:2]
+    out = img.astype(np.float32)
+    if par.desenfoque > 0:
+        fondo = cv2.GaussianBlur(out, (0, 0), par.desenfoque * w)
+        # mapa en [-1, 1] (1 = primer plano): nitido desde 0,5, desenfoque completo en -1
+        a = np.clip((0.5 - mapa) / 1.5, 0, 1)[..., None]
+        out += (fondo - out) * a
+    if par.vineta > 0:
+        y, x = np.ogrid[-1 : 1 : h * 1j, -1 : 1 : w * 1j]
+        r2 = (x * x + y * y) / 2  # 0 en el centro, 1 en las esquinas
+        out *= (1 - par.vineta * r2 * r2)[..., None].astype(np.float32)
+    res: np.ndarray = np.clip(out + 0.5, 0, 255).astype(np.uint8)
+    return res
+
+
 def ventana(c: Camara, cfg: MontajeCfg, prog: float) -> tuple[float, float, float]:
     """(zoom, x, y) de la camara a `prog` (0-1) del recorrido de la escena."""
     w, h = cfg.ancho, cfg.alto

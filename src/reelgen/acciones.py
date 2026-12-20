@@ -17,7 +17,7 @@ from .config import Config, cargar, cargar_secretos
 from .costes import formatear
 from .errores import ConfigError
 from .ffmpeg import duracion
-from .modelos import Guion, Meta
+from .modelos import Guion, Meta, Storyboard
 from .pasos.base import Contexto
 from .pipeline import Plan
 
@@ -121,28 +121,49 @@ def terminar(ctx: Contexto, resultado: str, hasta: str | None = None) -> None:
         abrir_archivo(reel, estricto=False)
 
 
+def mostrar_storyboard(sb: Storyboard) -> None:
+    p = sb.personaje
+    consola.print(f"[bold]Personaje:[/bold] {p.nombre}: {p.descripcion}" if p else "Sin personaje")
+    for e in sb.escenarios:
+        consola.print(f"[bold]Escenario {e.id}:[/bold] {e.descripcion}")
+    for i, x in enumerate(sb.escenas, 1):
+        capas = " · parallax" if x.parallax else ""
+        consola.print(
+            f"{i:2d}. {x.plano} · {x.camara}{capas} · {x.que_pasa} [dim]({x.motivo})[/dim]"
+        )
+
+
 def revisar_guion(ctx: Contexto) -> None:
-    """Abre $EDITOR con guion.json. Si cambia, lo valida y lo fija (no se regenera); si no, nada."""
-    ruta = ctx.ruta("guion.json")
+    """Muestra el storyboard y abre $EDITOR con guion.json (y storyboard.json si existe). Lo que
+    cambie se valida y se fija (no se regenera); si solo cambia el storyboard, el guion se
+    reescribe a partir de el."""
+    rutas = [r for r in (ctx.ruta("guion.json"), ctx.ruta("storyboard.json")) if r.exists()]
     editor = shlex.split(os.environ.get("EDITOR") or "vi")
     if not editor or shutil.which(editor[0]) is None:
         raise ConfigError(f"No encuentro el editor {editor[0] if editor else ''!r}: define $EDITOR")
-    antes = ruta.read_bytes()
-    subprocess.run([*editor, str(ruta)], check=False)  # hereda stdin: el editor usa la terminal
-    if ruta.read_bytes() == antes:
+    if len(rutas) > 1:
+        mostrar_storyboard(Storyboard.model_validate_json(rutas[1].read_text(encoding="utf-8")))
+    antes = [r.read_bytes() for r in rutas]
+    subprocess.run([*editor, *map(str, rutas)], check=False)  # hereda stdin: usa la terminal
+    cambiadas = [r for r, a in zip(rutas, antes, strict=True) if r.read_bytes() != a]
+    if not cambiadas:
         consola.print("Guion sin cambios: sigo.")
         return
-    try:
-        Guion.model_validate_json(ruta.read_text(encoding="utf-8"))
-    except ValueError as e:
-        raise ConfigError(
-            f"guion.json no es valido tras editarlo: {e}\n"
-            f"Corrigelo y sigue con: reel fijar {ctx.carpeta.name} guion"
-        ) from e
-    if ctx.meta.origen.get("guion", "generado") == "generado":
-        ctx.meta.origen["guion"] = "fijado"  # tus cambios no se pierden al reanudar
+    for ruta in cambiadas:
+        pieza, modelo = (ruta.stem, Guion if ruta.stem == "guion" else Storyboard)
+        try:
+            modelo.model_validate_json(ruta.read_text(encoding="utf-8"))
+        except ValueError as e:
+            raise ConfigError(
+                f"{ruta.name} no es valido tras editarlo: {e}\n"
+                f"Corrigelo y sigue con: reel fijar {ctx.carpeta.name} {pieza}"
+            ) from e
+        if ctx.meta.origen.get(pieza, "generado") == "generado":
+            ctx.meta.origen[pieza] = "fijado"  # tus cambios no se pierden al reanudar
     ctx.guardar_meta()
-    consola.print("Guion editado y fijado: sigo con el resto.")
+    consola.print(
+        f"{' y '.join(r.stem.capitalize() for r in cambiadas)} editado y fijado: sigo con el resto."
+    )
 
 
 def copiar_al_portapapeles(texto: str) -> bool:

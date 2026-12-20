@@ -149,7 +149,8 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
     assert 'proveedor = "fake"' in (carpeta / "config.toml").read_text()
     meta = json.loads((carpeta / "meta.json").read_text())
     assert set(meta["pasos"]) == {
-        "guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad", "montaje"
+        "storyboard", "guion", "personaje", "voz", "subtitulos", "edicion", "imagenes",
+        "profundidad", "montaje",
     }  # fmt: skip
     assert meta["prompt_guion"]
 
@@ -165,7 +166,7 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
     ]
     assert sorted(cambiadas) == ["img_05.png", "profundidad_05.png"]  # solo su mapa
     assert estado == {
-        "guion": "saltado", "voz": "saltado", "subtitulos": "saltado", "edicion": "saltado",
+        "storyboard": "saltado", "personaje": "saltado", "guion": "saltado", "voz": "saltado", "subtitulos": "saltado", "edicion": "saltado",
         "imagenes": "hecho", "profundidad": "hecho", "montaje": "hecho",
     }  # fmt: skip
 

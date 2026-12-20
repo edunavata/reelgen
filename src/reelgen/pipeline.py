@@ -20,15 +20,18 @@ from .modelos import Meta, PasoMeta
 from .pasos.base import Contexto, Paso
 from .pasos.edicion import PasoEdicion
 from .pasos.guion import PasoGuion
-from .pasos.imagenes import PasoImagenes
+from .pasos.imagenes import PasoImagenes, PasoPersonaje
 from .pasos.montaje import PasoMontaje
 from .pasos.profundidad import PasoProfundidad
+from .pasos.storyboard import PasoStoryboard
 from .pasos.subtitulos import PasoSubtitulos
 from .pasos.voz import GuionLargo, PasoVoz
 
 # El pipeline se declara aqui, en un solo sitio. El orden de ejecucion sale de entradas/salidas.
 PASOS: list[Paso] = [
+    PasoStoryboard(),
     PasoGuion(),
+    PasoPersonaje(),
     PasoVoz(),
     PasoSubtitulos(),
     PasoEdicion(),

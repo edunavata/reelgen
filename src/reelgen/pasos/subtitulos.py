@@ -9,7 +9,7 @@ from ..artefactos import escribir_atomico, hash_artefacto
 from ..config import MontajeCfg, SubtitulosCfg
 from ..costes import Coste
 from ..errores import ProviderError
-from ..ffmpeg import duracion
+from ..ffmpeg import duracion, silencio_final
 from ..modelos import Escena, Palabra, token
 from ..providers.base import Transcriber
 from .base import Contexto, Paso
@@ -144,6 +144,29 @@ def _repartir(palabras: list[str], t0: float, t1: float) -> list[Palabra]:
     return out
 
 
+def descartar_en_silencio(palabras: list[Palabra], silencio: float | None) -> list[Palabra]:
+    """Quita las palabras que Whisper se inventa en el silencio del final del audio."""
+    if silencio is None:
+        return palabras
+    dentro = [p for p in palabras if p.ini < silencio - 0.05]
+    return dentro or palabras  # si todo cae en silencio, el detector se ha equivocado
+
+
+def _casa(p: Palabra, guion: list[str]) -> bool:
+    n = _norm(p.w)
+    return any(difflib.SequenceMatcher(None, n, g).ratio() >= 0.5 for g in guion)
+
+
+def _recortar(a: list[Palabra], i1: int, i2: int, guion: list[str]) -> tuple[int, int]:
+    """En un tramo donde Whisper tiene mas palabras que el guion, quita de los bordes las que no
+    se parecen a ninguna del guion (palabras fantasma): no estiran el tiempo de las reales."""
+    while i2 - i1 > max(1, len(guion)) and not _casa(a[i2 - 1], guion):
+        i2 -= 1
+    while i2 - i1 > max(1, len(guion)) and not _casa(a[i1], guion):
+        i1 += 1
+    return i1, i2
+
+
 def corregir_con_guion(whisper: list[Palabra], texto: str) -> list[Palabra]:
     """Texto del guion con los tiempos de Whisper.
 
@@ -165,6 +188,7 @@ def corregir_con_guion(whisper: list[Palabra], texto: str) -> list[Palabra]:
                 Palabra(w=w, ini=a[i1 + k].ini, fin=a[i1 + k].fin) for k, w in enumerate(nuevas)
             ]
         elif op == "replace":
+            i1, i2 = _recortar(a, i1, i2, [n for _, n in g[j1:j2]])
             out += _repartir(nuevas, a[i1].ini, a[i2 - 1].fin)
         elif op == "insert":
             t0 = out[-1].fin if out else 0.0
@@ -227,6 +251,14 @@ class PasoSubtitulos(Paso):
         guion = ctx.guion()
         tr: Transcriber = ctx.proveedor("transcribe", c.proveedor)
         res = tr.transcribir(ctx.ruta("voz.mp3"), c.idioma, pista=guion.texto)
+        crudas = descartar_en_silencio(res.palabras, silencio_final(ctx.ruta("voz.mp3")))
+        if len(crudas) < len(res.palabras):
+            ctx.log.info(
+                "subtitulos: %d palabras de Whisper en el silencio final, descartadas: %s",
+                len(res.palabras) - len(crudas),
+                " ".join(p.w for p in res.palabras[len(crudas) :]),
+            )
+        res = res.model_copy(update={"palabras": crudas})
         palabras = res.palabras
         if ctx.meta.origen.get("voz") == "manual":
             r = coincidencia(res.palabras, guion.texto)

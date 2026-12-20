@@ -184,7 +184,7 @@ def test_premisas_mejor_de_n_y_pulido_con_el_llm_falso(tmp_path: Path) -> None:
     assert len(premisas["premisas"]) == 8 and premisas["motivo"]
     cand = json.loads((tmp_path / "candidatos.json").read_text())
     assert cand["elegido"] == 3 and len(cand["candidatos"]) == 3  # el falso prefiere el ultimo
-    assert [c["puntuacion"]["total"] for c in cand["candidatos"]] == [24, 28, 32]
+    assert [c["puntuacion"]["total"] for c in cand["candidatos"]] == [30, 35, 40]
     elegido = cand["candidatos"][2]["guion"]["titulo"]
     assert json.loads((tmp_path / "guion.json").read_text())["titulo"] == elegido
 

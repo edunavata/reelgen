@@ -64,6 +64,40 @@ ESTILO = (
 )
 
 
+# plan por escena del storyboard falso: (escenario, personaje, plano, camara, parallax)
+PLANES = [
+    ("arrecife", True, "primer_plano", "push_in", False),
+    ("arrecife", True, "medio", "pan_lateral", True),
+    ("", True, "detalle", "estatico", False),
+    ("mar_abierto", False, "general", "pull_out", True),
+    ("", True, "detalle", "push_in", False),
+    ("mar_abierto", True, "general", "pan_lateral", True),
+    ("arrecife", True, "medio", "push_in", True),
+    ("arrecife", True, "medio", "estatico", False),
+    ("mar_abierto", True, "general", "pull_out", True),
+    ("arrecife", True, "primer_plano", "push_in", False),
+]
+
+
+def storyboard() -> dict[str, Any]:
+    return {
+        "personaje": {
+            "nombre": "Pulpo",
+            "descripcion": "a common octopus with reddish-brown mottled skin and large golden eyes",
+        },
+        "escenarios": [
+            {"id": "arrecife", "descripcion": "a rocky coral reef with soft light rays from above"},
+            {"id": "mar_abierto", "descripcion": "deep open blue ocean with drifting particles"},
+        ],
+        "estilo": ESTILO,
+        "escenas": [
+            {"que_pasa": t, "que_se_ve": p, "escenario": e, "personaje": pj, "plano": pl,
+             "camara": c, "motivo": "prueba", "parallax": px}
+            for (t, p, _), (e, pj, pl, c, px) in zip(ESCENAS, PLANES, strict=True)
+        ],
+    }  # fmt: skip
+
+
 class FakeLLM:
     nombre = "fake"
 
@@ -89,15 +123,19 @@ class FakeLLM:
 
     @staticmethod
     def _etapa(datos: dict[str, Any]) -> str:
-        """Etapas del guion: premisas (elige la primera), critica (prefiere el ultimo candidato)
-        y pulido (devuelve el guion tal cual)."""
+        """Etapas del guion: premisas (elige la primera), storyboard (el del pulpo), critica
+        (prefiere el ultimo candidato) y pulido (devuelve el guion tal cual)."""
         if datos["tarea"] == "premisas":
             premisas = [{"premisa": f"angulo {i} de la idea", "gancho": "..."} for i in range(1, 9)]
             return json.dumps({"premisas": premisas, "elegida": 1, "motivo": "la primera"})
+        if datos["tarea"] == "storyboard":
+            return json.dumps(storyboard(), ensure_ascii=False)
         if datos["tarea"] == "critica":
             notas = [
                 {"candidato": c["candidato"], "comentario": "prueba"}
-                | dict.fromkeys(("gancho", "sorpresa", "ritmo", "remate"), 5 + c["candidato"])
+                | dict.fromkeys(
+                    ("gancho", "sorpresa", "ritmo", "remate", "coherencia"), 5 + c["candidato"]
+                )
                 for c in datos["candidatos"]
             ]
             return json.dumps({"puntuaciones": notas})

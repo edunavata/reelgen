@@ -26,8 +26,9 @@ from ..errores import ConfigError, ProviderError
 from ..ffmpeg import correr, duracion
 from ..ffmpeg import fotogramas as contar_fotogramas
 from ..modelos import Edicion, EleccionMusica, Escena, Evento, Palabra, indices_de_escena
-from ..render import Camara, cargar_imagen, cargar_mapa, escribir_clip
+from ..render import Camara, cargar_imagen, cargar_mapa, escribir_clip, retocar
 from .base import Contexto, Paso, semilla_de
+from .guion import leer_storyboard
 from .profundidad import ruta_mapa
 
 EXT_AUDIO = (".mp3", ".wav", ".ogg", ".flac", ".m4a")
@@ -400,6 +401,8 @@ def renderizar_planos(
         mapa = cargar_mapa(carpeta / p.mapa, cfg.ancho, cfg.alto, par) if p.mapa else None
         if p.mapa and mapa is None and log:
             log.info("montaje: %s casi uniforme, escena %d sin parallax", p.mapa, p.escena + 1)
+        if mapa is not None:
+            img = retocar(img, mapa, par)
         tmp = ruta.with_name(f".{ruta.name}")
         escribir_clip(p, cfg, par, img, mapa, tmp)
         if (n := contar_fotogramas(tmp)) != p.frames:
@@ -459,6 +462,7 @@ class PasoMontaje(Paso):
         "img_*",
         "profundidad_*",
         "musica.mp3",
+        "storyboard.json",
     )
     salidas = ("reel.mp4",)
 
@@ -514,8 +518,15 @@ def receta_de(ctx: Contexto) -> Receta:
     edicion = Edicion.model_validate_json(ctx.ruta("edicion.json").read_text(encoding="utf-8"))
     mapas: list[str | None] = [None] * len(imagenes)
     if c.movimiento == "parallax":
+        sb = leer_storyboard(ctx)
+        sin = (  # el storyboard dice en que escenas funciona el parallax
+            {i for i, p in enumerate(sb.escenas, 1) if not p.parallax}
+            if sb and len(sb.escenas) == len(imagenes)
+            else set()
+        )
         mapas = [
-            m if ctx.ruta(m := ruta_mapa(i)).exists() else None for i in range(1, len(imagenes) + 1)
+            m if i not in sin and ctx.ruta(m := ruta_mapa(i)).exists() else None
+            for i in range(1, len(imagenes) + 1)
         ]
     return construir_receta(
         c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res, mapas

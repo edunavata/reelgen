@@ -126,7 +126,9 @@ def generar(
     dry_run: DryRun = False,
     hasta: Annotated[
         str | None,
-        typer.Option(help="Parar tras este paso: guion, voz, subtitulos, imagenes, montaje"),
+        typer.Option(
+            help="Parar tras este paso: storyboard, guion, personaje, voz, subtitulos, imagenes, montaje"
+        ),
     ] = None,
     revisar: Annotated[
         bool, typer.Option("--revisar", help="Para tras el guion, abre $EDITOR y sigue al cerrar")
@@ -271,7 +273,9 @@ def _aplicar(ctx: Any, si: bool) -> None:
 def usar(
     args: Annotated[
         list[str] | None,
-        typer.Argument(metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | musica | edicion"),
+        typer.Argument(
+            metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | personaje | musica | edicion"
+        ),
     ] = None,
     si: Si = False,
     debug: Debug = False,
@@ -295,13 +299,18 @@ def usar(
 def fijar(
     args: Annotated[
         list[str] | None,
-        typer.Argument(metavar="[VIDEO] PIEZA", help="guion | voz | edicion | imagen:N"),
+        typer.Argument(
+            metavar="[VIDEO] PIEZA",
+            help="storyboard | guion | personaje | voz | edicion | imagen:N",
+        ),
     ] = None,
     si: Si = False,
     debug: Debug = False,
 ) -> None:
     """Congela una pieza generada: no se vuelve a regenerar."""
-    video, (pieza,) = _video_y(args, n=1, que="fijar [video] guion|voz|imagen:N")
+    video, (pieza,) = _video_y(
+        args, n=1, que="fijar [video] storyboard|guion|personaje|voz|imagen:N"
+    )
     ctx = acciones.abrir_contexto(video)
     consola.print(piezas.fijar(ctx.carpeta, ctx.meta, piezas.parsear(pieza)))
     _aplicar(ctx, si)
@@ -327,7 +336,8 @@ def rehacer(
     args: Annotated[
         list[str] | None,
         typer.Argument(
-            metavar="[VIDEO] PIEZA", help="guion | voz | imagen:N | imagenes | subtitulos | montaje"
+            metavar="[VIDEO] PIEZA",
+            help="storyboard | guion | personaje | voz | imagen:N | imagenes | subtitulos | montaje",
         ),
     ] = None,
     si: Si = False,

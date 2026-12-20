@@ -10,14 +10,13 @@ from .errores import ConfigError
 from .ffmpeg import correr, duracion, fotogramas
 from .modelos import Edicion, Guion, Meta
 
-PIEZA_RE = re.compile(r"^(guion|voz|edicion|profundidad|musica|imagen:(\d+))$")
-PASOS = ("guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad", "montaje")
-GENERABLES = (
-    "guion",
-    "voz",
-    "edicion",
-    "profundidad",
-)  # piezas con un paso propio; las imagenes se gestionan por escena
+PIEZA_RE = re.compile(r"^(storyboard|guion|personaje|voz|edicion|profundidad|musica|imagen:(\d+))$")
+PASOS = (
+    "storyboard", "guion", "personaje", "voz", "subtitulos", "edicion", "imagenes",
+    "profundidad", "montaje",
+)  # fmt: skip
+# piezas con un paso propio; las imagenes se gestionan por escena
+GENERABLES = ("storyboard", "guion", "personaje", "voz", "edicion", "profundidad")
 
 
 def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
@@ -27,7 +26,7 @@ def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
         return t
     m = PIEZA_RE.match(t)
     if not m:
-        validas = "guion, voz, edicion, profundidad, imagen:N, musica" + (
+        validas = "storyboard, guion, personaje, voz, edicion, profundidad, imagen:N, musica" + (
             ", " + ", ".join(p for p in PASOS if p not in GENERABLES) if admitir_pasos else ""
         )
         raise ConfigError(f"Pieza '{texto}' desconocida. Piezas: {validas}")
@@ -53,8 +52,10 @@ def num_imagen(pieza: str) -> int:
 
 
 def ficheros_de(carpeta: Path, pieza: str) -> list[Path]:
-    if pieza == "guion":
-        return ficheros(carpeta, "guion.json")
+    if pieza in ("guion", "storyboard"):
+        return ficheros(carpeta, f"{pieza}.json")
+    if pieza == "personaje":
+        return ficheros(carpeta, "personaje.*")
     if pieza == "voz":
         return ficheros(carpeta, "voz.mp3")
     if pieza == "musica":
@@ -128,9 +129,10 @@ def guardar_manual(
     carpeta: Path, meta: Meta, pieza: str, archivo: Path, aspecto: str = "9:16"
 ) -> None:
     """Copia/convierte el archivo del usuario dentro del video y marca la pieza como manual."""
-    if pieza == "guion":
+    if pieza in ("guion", "storyboard"):
         raise ConfigError(
-            "El guion no se sustituye con un archivo: editalo en guion.json y usa reel fijar guion"
+            f"El {pieza} no se sustituye con un archivo: editalo en {pieza}.json y usa "
+            f"reel fijar {pieza}"
         )
     if pieza == "profundidad":
         raise ConfigError(
@@ -148,6 +150,12 @@ def guardar_manual(
         convertir_audio(archivo, carpeta / "musica.mp3")
     elif pieza == "edicion":
         guardar_edicion(carpeta, archivo)
+    elif pieza == "personaje":
+        destino = carpeta / "personaje.png"
+        convertir_imagen(archivo, destino, aspecto)
+        for vieja in ficheros_de(carpeta, pieza):
+            if vieja != destino:
+                vieja.unlink()
     else:
         n = num_imagen(pieza)
         g = (
@@ -170,8 +178,11 @@ def guardar_manual(
 
 def invalidar(carpeta: Path, meta: Meta, pieza: str) -> None:
     """Hace que el pipeline vuelva a generar la pieza (borra la huella con la que se dio por buena)."""
-    if pieza in ("guion", "voz", "edicion", "subtitulos", "montaje"):
+    if pieza in ("guion", "personaje", "voz", "edicion", "subtitulos", "montaje"):
         meta.pasos.pop(pieza, None)
+    elif pieza == "storyboard":  # el guion sale de el: se reescribe (salvo si esta fijado)
+        meta.pasos.pop(pieza, None)
+        meta.pasos.pop("guion", None)
     elif pieza == "profundidad":
         meta.profundidad.clear()
         meta.pasos.pop(pieza, None)
@@ -188,7 +199,9 @@ def invalidar(carpeta: Path, meta: Meta, pieza: str) -> None:
 
 def fijar(carpeta: Path, meta: Meta, pieza: str) -> str:
     if pieza == "musica" or (pieza in PASOS and pieza not in GENERABLES):
-        raise ConfigError("Solo se pueden fijar guion, voz, edicion, profundidad e imagen:N")
+        raise ConfigError(
+            "Solo se pueden fijar storyboard, guion, personaje, voz, edicion, profundidad e imagen:N"
+        )
     actual = origen(meta, pieza)
     if actual != "generado":
         return f"{pieza} ya es {actual}: no se toca"
