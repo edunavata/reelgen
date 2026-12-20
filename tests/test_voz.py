@@ -7,7 +7,6 @@ from pathlib import Path
 import httpx
 import pytest
 
-from reelgen import providers
 from reelgen.config import Config, Secretos, VozCfg
 from reelgen.errores import ConfigError, ProviderError
 from reelgen.ffmpeg import duracion
@@ -16,6 +15,7 @@ from reelgen.modelos import Palabra
 from reelgen.pasos.base import Contexto
 from reelgen.pasos.subtitulos import PasoSubtitulos, cortes, leer_palabras
 from reelgen.pasos.voz import PasoVoz, mover, tramos_sin_pausas
+from reelgen.providers.align.elevenlabs import ElevenLabsAlineador, SinPermisoForcedAlignment
 from reelgen.providers.align.proporcional import repartir
 from reelgen.providers.llm.fake import FakeLLM
 from reelgen.providers.tts.elevenlabs import ElevenLabs, palabras_de
@@ -68,9 +68,9 @@ def test_elevenlabs_sin_claves_da_mensaje_accionable() -> None:
         ElevenLabs(cfg=Config(), secretos=Secretos(), http=http).sintetizar("x", Path("/tmp/x.mp3"))
 
 
-def ctx_voz(tmp_path: Path) -> Contexto:
+def ctx_voz(tmp_path: Path, alineador: str = "fake") -> Contexto:
     (tmp_path / "guion.json").write_text(FakeLLM().completar("", "i").texto)
-    return Contexto(cfg=Config(voz={"proveedor": "fake"}, subtitulos={"proveedor": "fake"}),  # type: ignore[arg-type]
+    return Contexto(cfg=Config(voz={"proveedor": "fake"}, subtitulos={"proveedor": alineador}),  # type: ignore[arg-type]
                     secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))  # fmt: skip
 
 
@@ -134,34 +134,78 @@ def _voz_manual_ctx(tmp_path: Path, error: Exception) -> Contexto:
         def alinear(self, audio: Path, texto: str) -> object:
             raise error
 
-    (tmp_path / "guion.json").write_text(FakeLLM().completar("", "i").texto)
+    ctx = ctx_voz(tmp_path, alineador="elevenlabs")
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=8",
                     str(tmp_path / "voz.mp3")], check=True)  # fmt: skip
-    ctx = Contexto(cfg=Config(voz={"proveedor": "fake"}, subtitulos={"proveedor": "elevenlabs"}),  # type: ignore[arg-type]
-                   secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))  # fmt: skip
     ctx._proveedores[("align", "elevenlabs")] = AlineadorFalso()
     return ctx
 
 
-def test_voz_manual_sin_permiso_usa_proporcional(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def test_elevenlabs_alineador_distingue_permiso_de_otros_errores(tmp_path: Path) -> None:
+    audio = tmp_path / "v.mp3"
+    audio.write_bytes(b"ID3")
+
+    def con_respuesta(status: int, cuerpo: dict[str, object]) -> ElevenLabsAlineador:
+        http = Http(
+            transport=httpx.MockTransport(lambda _: httpx.Response(status, json=cuerpo)),
+            reintentos=0,
+        )
+        return ElevenLabsAlineador(
+            cfg=Config(), secretos=Secretos(elevenlabs_api_key="xi"), http=http
+        )
+
+    with pytest.raises(SinPermisoForcedAlignment):
+        falta = {
+            "detail": {
+                "status": "missing_permissions",
+                "message": "The API key you used is missing the permission forced_alignment to execute this operation.",
+            }
+        }
+        con_respuesta(401, falta).alinear(audio, "hola")
+
+    with pytest.raises(ProviderError):
+        con_respuesta(400, falta).alinear(audio, "hola")
+
+    with pytest.raises(ProviderError):
+        con_respuesta(401, {"detail": {"message": "missing audio for forced_alignment"}}).alinear(
+            audio, "hola"
+        )
+
+    with pytest.raises(ProviderError):
+        con_respuesta(401, {"detail": {"message": "invalid_api_key"}}).alinear(audio, "hola")
+
+    with pytest.raises(ProviderError):
+        con_respuesta(401, {"detail": {"message": "forced_alignment service unavailable"}}).alinear(
+            audio, "hola"
+        )
+
+    sin_clave = ElevenLabsAlineador(cfg=Config(), secretos=Secretos(), http=Http(reintentos=0))
+    with pytest.raises(ConfigError) as exc:
+        sin_clave.alinear(audio, "hola")
+    assert not isinstance(exc.value, SinPermisoForcedAlignment)
+
+
+def test_voz_manual_fallback_a_proporcional_si_falta_permiso(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setitem(
-        providers.REGISTRO,
-        ("align", "proporcional"),
-        "reelgen.providers.align.proporcional:Proporcional",
-    )
-    ctx = _voz_manual_ctx(tmp_path, ConfigError("sin permiso forced_alignment"))
+    ctx = _voz_manual_ctx(tmp_path, SinPermisoForcedAlignment("falta forced_alignment"))
     with caplog.at_level(logging.WARNING, logger="t"):
-        PasoSubtitulos().run(ctx)
+        coste = PasoSubtitulos().run(ctx)
     ps, ws = leer_palabras(ctx), ctx.guion().texto.split()
     assert [p.w for p in ps] == ws and ps[-1].fin == pytest.approx(8.0, abs=0.1)
-    avisos = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(avisos) == 1 and "forced_alignment" in avisos[0].message
+    assert coste.usd == 0.0
+    avisos = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(avisos) == 1
+    assert "forced_alignment" in avisos[0] and "proporcional" in avisos[0]
 
 
 @pytest.mark.parametrize(
-    "error", [ConfigError("Falta ELEVENLABS_API_KEY"), ProviderError("HTTP 500")]
+    "error",
+    [
+        ConfigError("Falta ELEVENLABS_API_KEY"),
+        ConfigError("otro error forced_alignment"),
+        ProviderError("HTTP 500"),
+    ],
 )
 def test_voz_manual_otros_errores_fallan(tmp_path: Path, error: Exception) -> None:
     ctx = _voz_manual_ctx(tmp_path, error)

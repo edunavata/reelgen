@@ -1,21 +1,32 @@
-# Informe
+# Informe T4: fallback a proporcional si falta `forced_alignment`
 
 ## Qué cambié
-- `src/reelgen/pasos/subtitulos.py`: en `PasoSubtitulos.run`, si `al.alinear(...)` lanza `ConfigError` con `"forced_alignment"` en el mensaje, se registra un único aviso (`ctx.log.warning`) y se realiza la alineación con el proveedor `"proporcional"`. Cualquier otro `ConfigError` o `ProviderError` se relanza sin fallback.
-- `tests/test_voz.py`: añadidos `test_voz_manual_sin_permiso_usa_proporcional` (con un alineador falso que lanza `ConfigError("sin permiso forced_alignment")`, verificando la alineación proporcional y que el aviso se emite una sola vez) y `test_voz_manual_otros_errores_fallan` (parametrizado con `ConfigError("Falta ELEVENLABS_API_KEY")` y `ProviderError("HTTP 500")`).
+
+- `src/reelgen/providers/align/elevenlabs.py`: añadí `SinPermisoForcedAlignment`, que hereda de `ConfigError`. ElevenLabs la lanza solo si el error menciona `forced_alignment` junto con una señal de permiso ausente (`missing`, `permission`, `not permitted` o `not allowed`). Los demás errores HTTP siguen siendo `ProviderError`.
+- `src/reelgen/pasos/subtitulos.py`: `PasoSubtitulos.run` captura solo esa excepción, deja un aviso y continúa con el alineador local `proporcional`.
+- `tests/conftest.py`: conserva el alineador `proporcional` en el registro de pruebas; es local y no hace llamadas de red.
+- `tests/test_voz.py`: cubre la clasificación de errores de ElevenLabs, el fallback con alineador falso, el único aviso, y la propagación de errores ajenos al permiso. Incluye un error que menciona `forced_alignment` sin indicar falta de permiso.
 
 ## Qué no cambié
-- `src/reelgen/providers/align/elevenlabs.py` y `src/reelgen/providers/align/proporcional.py`: ya emitían el `ConfigError` con `"forced_alignment"` y ejecutaban el reparto proporcional respectivamente, por lo que no hizo falta modificarlos.
-- `config.toml` y `assets/musica/catalogo.toml`: intactos según las reglas.
-- `tests/test_montaje.py::test_props_solo_anima_lo_marcado_y_parte_lo_demas`: fallo preexistente en este worktree (`p["pop"] == None`, fuera del alcance de esta tarea).
+
+- `src/reelgen/providers/align/proporcional.py` ni la configuración del proveedor.
+- `config.toml` ni `assets/musica/catalogo.toml`.
+- Los MP3 locales de `assets/sfx/` copiados al worktree para la suite completa están ignorados por Git y no se versionan.
+- No hice commits ni usé proveedores reales.
 
 ## Riesgos
-- La detección del error de permiso en `PasoSubtitulos.run` se basa en `"forced_alignment" in str(e)` sobre `ConfigError`. Si en el futuro `ElevenLabsAlineador` cambiara ese texto sin mantener la subcadena `"forced_alignment"`, dejaría de activar el fallback (cubierto en parte por el contrato actual de `ElevenLabsAlineador`).
-- Al hacer fallback a `"proporcional"` en caliente manteniendo `subtitulos.proveedor = "elevenlabs"` en config, las siguientes ejecuciones con caché válida reutilizan `palabras.json`; si la voz cambia y se vuelve a ejecutar, volverá a intentar ElevenLabs y a caer en `proporcional` con su aviso.
 
-## Salida de los tests
-- `uv run ruff check .`: `All checks passed!`
-- `uv run ruff format --check .`: `62 files already formatted`
-- `uv run mypy`: `Success: no issues found in 41 source files`
-- `uv run pytest -q tests/test_voz.py`: `11 passed in 0.88s`
-- `uv run pytest -q`: `1 failed, 107 passed, 1 deselected in 26.74s` (el único fallo es el preexistente `tests/test_montaje.py::test_props_solo_anima_lo_marcado_y_parte_lo_demas` por `p["pop"] == None`).
+- La clasificación del permiso depende de que la respuesta de ElevenLabs incluya `forced_alignment` y una señal de permiso ausente. Si la API cambia su redacción, el error seguirá propagándose y quizá no active el fallback.
+- El fallback se aplica al ejecutar el paso de subtítulos. Si la voz no cambia y la salida está en caché, el paso se salta como antes.
+
+## Salida de las comprobaciones
+
+- `ruff check --no-cache .`: pasó.
+- `ruff format --check --no-cache .`: pasó, 62 archivos formateados.
+- `mypy --cache-dir /tmp/mypy-f11-alineador-review`: pasó, 41 archivos fuente.
+- `pytest -q tests/test_voz.py`: 13 pasaron.
+- Suite completa con un ejecutable `claude` vacío en `PATH` para satisfacer las pruebas que comprueban `shutil.which` (no se ejecutó ni se llamó a ningún proveedor): 110 pasaron, 1 omitido.
+
+## Revisión final
+
+Limita el alineador local al 401 por falta del permiso forced_alignment. Verificación conjunta en la rama f11-integracion.

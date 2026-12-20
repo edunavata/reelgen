@@ -14,6 +14,14 @@ log = logging.getLogger("reelgen.http")
 REINTENTABLES = {429, 500, 502, 503, 504}
 
 
+class ErrorHTTP(ProviderError):
+    def __init__(self, metodo: str, url: str, respuesta: httpx.Response) -> None:
+        self.respuesta = respuesta
+        super().__init__(
+            f"{metodo} {url} devolvio HTTP {respuesta.status_code}: {respuesta.text[:300]}"
+        )
+
+
 class Http:
     def __init__(
         self,
@@ -44,9 +52,7 @@ class Http:
             else:
                 if r.status_code not in REINTENTABLES:
                     if r.is_error:
-                        raise ProviderError(
-                            f"{metodo} {url} devolvio HTTP {r.status_code}: {r.text[:300]}"
-                        )
+                        raise ErrorHTTP(metodo, url, r)
                     return r
                 ultimo = f"HTTP {r.status_code}"
                 retry = r.headers.get("retry-after", "")

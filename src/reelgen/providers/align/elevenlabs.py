@@ -6,11 +6,15 @@ from typing import Any
 from ...config import Config, Secretos
 from ...costes import Coste
 from ...errores import ConfigError, ProviderError
-from ...http import Http
+from ...http import ErrorHTTP, Http
 from ...modelos import Palabra
 from ..base import Alineacion
 
 URL = "https://api.elevenlabs.io/v1/forced-alignment"
+
+
+class SinPermisoForcedAlignment(ConfigError):
+    """La clave de ElevenLabs no tiene el permiso forced_alignment."""
 
 
 class ElevenLabsAlineador:
@@ -25,9 +29,20 @@ class ElevenLabsAlineador:
             r = self.http.post(URL, headers={"xi-api-key": clave},
                                files={"file": (audio.name, audio.read_bytes(), "audio/mpeg")},
                                data={"text": texto})  # fmt: skip
-        except ProviderError as e:
-            if "forced_alignment" in str(e):
-                raise ConfigError(
+        except ErrorHTTP as e:
+            if e.respuesta.status_code != 401:
+                raise
+            try:
+                cuerpo = e.respuesta.json()
+            except ValueError:
+                raise e from None
+            detalle = cuerpo.get("detail") if isinstance(cuerpo, dict) else None
+            if (
+                isinstance(detalle, dict)
+                and detalle.get("status") == "missing_permissions"
+                and "forced_alignment" in str(detalle.get("message", "")).split()
+            ):
+                raise SinPermisoForcedAlignment(
                     "Tu clave de ElevenLabs no tiene el permiso forced_alignment (lo necesita una "
                     "voz manual). Activalo en la clave o usa [subtitulos] proveedor = "
                     '"proporcional" (local, aproximado)'
