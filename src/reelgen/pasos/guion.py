@@ -19,7 +19,7 @@ from rich.prompt import Confirm
 
 from .. import ritmo
 from ..artefactos import escribir_atomico, hash_artefacto, sha
-from ..config import GuionCfg, raiz
+from ..config import GuionCfg, raiz, reglas_guion
 from ..costes import Coste
 from ..errores import ConfigError, ProviderError, ValidationError
 from ..modelos import Guion, Storyboard, errores_de_guion
@@ -89,8 +89,9 @@ class PasoGuion(Paso):
             "modelo": g.modelo_openrouter if g.proveedor == "openrouter" else g.modelo,
             # plantilla + reglas, no el texto renderizado: el ritmo medido cambia con el tiempo y no
             # debe invalidar guiones ya hechos (solo afecta a los nuevos)
-            "prompt": sha(_plantilla(ctx)[1] + json.dumps(g.model_dump(), sort_keys=True)),
+            "prompt": sha(_plantilla(ctx)[1] + json.dumps(reglas_guion(g), sort_keys=True)),
             # sin el modelo de voz: cambiarlo no rehace el guion (v2 ignora las emociones)
+            **etapa_propia(g, "critico"),  # solo si se configura: no cambia huellas antiguas
         }
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
@@ -120,11 +121,11 @@ class PasoGuion(Paso):
             idea += "\n\n" + ajuste.read_text(encoding="utf-8").strip()
         sistema = render_prompt(ctx)
         ctx.meta.prompt_guion = sha(sistema)[:12]
-        llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)
         sb = leer_storyboard(ctx)
         guion, coste = escribir_guion(
-            llm, sistema, idea, ctx.cfg.guion, ctx.log, wps_de(ctx), ctx, storyboard=sb
-        )
+            llm_de(ctx, "guion"), sistema, idea, ctx.cfg.guion, ctx.log, wps_de(ctx), ctx,
+            storyboard=sb, critico=llm_de(ctx, "critico"),
+        )  # fmt: skip
         if sb:
             guion.estilo = sb.estilo  # el estilo comun es el de la ficha visual
         if guion.aviso and not confirmar_aviso(ctx, guion.aviso):
@@ -134,6 +135,27 @@ class PasoGuion(Paso):
             )
         escribir_atomico(ctx.ruta("guion.json"), guion.model_dump_json(indent=2))
         return coste
+
+
+def etapa_propia(g: GuionCfg, etapa: str) -> dict[str, str]:
+    """Backend y modelo propios de una etapa ("storyboard" o "critico"), solo los configurados."""
+    d = {"proveedor": getattr(g, f"proveedor_{etapa}"), "modelo": getattr(g, f"modelo_{etapa}")}
+    return {f"{k}_{etapa}": v for k, v in d.items() if v}
+
+
+def llm_de(ctx: Contexto, etapa: str) -> LLMProvider:
+    """LLM de una etapa ("storyboard", "guion", "critico"): su backend y su modelo si los tiene
+    en `[guion]`, si no los del guion. Un fallo del backend es un error, nunca se cambia a otro."""
+    g = ctx.cfg.guion
+    propia = etapa_propia(g, etapa) if etapa != "guion" else {}
+    proveedor = propia.get(f"proveedor_{etapa}", g.proveedor)
+    modelo = propia.get(f"modelo_{etapa}")
+    if not modelo:  # el modelo del guion para ese backend
+        return ctx.proveedor("llm", proveedor)  # type: ignore[no-any-return]
+    cfg = ctx.cfg.model_copy(
+        update={"guion": g.model_copy(update={"modelo": modelo, "modelo_openrouter": modelo})}
+    )
+    return ctx.proveedor("llm", proveedor, cfg=cfg)  # type: ignore[no-any-return]
 
 
 def leer_storyboard(ctx: Contexto) -> Storyboard | None:
@@ -159,7 +181,7 @@ def pedir_guion(
     cfg: GuionCfg,
     log: logging.Logger,
     wps: float | None = None,
-    n_escenas: int | None = None,
+    sb: Storyboard | None = None,
 ) -> tuple[Guion, Coste]:
     """Pide el guion y reintenta (hasta `reintentos` veces) pasando al LLM los errores concretos."""
     usuario, total = idea, 0.0
@@ -169,7 +191,7 @@ def pedir_guion(
         total += res.coste.usd
         try:
             guion = parsear(res.texto)
-            errores = errores_de_guion(guion, cfg, wps, n_escenas)
+            errores = errores_de_guion(guion, cfg, wps, sb)
         except ValidationError as e:
             guion, errores = None, [str(e)]
         if not errores:
@@ -201,7 +223,7 @@ def confirmar_aviso(ctx: Contexto, aviso: str) -> bool:
 
 # --- etapas: premisas, mejor de N y pulido ------------------------------------------------
 
-CRITERIOS = ("gancho", "sorpresa", "ritmo", "remate", "coherencia")
+CRITERIOS = ("gancho", "enganche", "sorpresa", "variedad", "ritmo", "remate", "coherencia")
 
 
 def _prompt_etapa(nombre: str, **datos: Any) -> str:
@@ -262,7 +284,8 @@ def puntuar(
     try:
         por = {int(p["candidato"]): p for p in d["puntuaciones"]}
         out = [
-            por[i] | {"total": sum(min(10.0, max(0.0, float(por[i][c]))) for c in CRITERIOS)}
+            # un criterio que falta cuenta 0: penaliza, pero no tira la critica entera
+            por[i] | {"total": sum(min(10.0, max(0.0, float(por[i].get(c, 0)))) for c in CRITERIOS)}
             for i in range(1, len(guiones) + 1)
         ]
     except (TypeError, KeyError, ValueError) as e:
@@ -271,14 +294,28 @@ def puntuar(
 
 
 def pulir(
-    llm: LLMProvider, reglas: str, guion: Guion, cfg: GuionCfg, wps: float | None
+    llm: LLMProvider,
+    reglas: str,
+    guion: Guion,
+    cfg: GuionCfg,
+    wps: float | None,
+    sb: Storyboard | None = None,
 ) -> tuple[Guion, float]:
     """Pasada final. ValidationError si cambia la estructura o rompe las reglas."""
     res = llm.completar(
         _prompt_etapa("pulido"),
         json.dumps(
-            {"tarea": "pulido", "reglas": reglas, "guion": guion.model_dump()}, ensure_ascii=False
-        ),
+            {
+                "tarea": "pulido",
+                "reglas": reglas,
+                "guion": guion.model_dump(),
+                # palabras que cada escena debe conservar: anclan sus carteles
+                "palabras_fijas": [[c.palabra for c in p.carteles] for p in sb.escenas]
+                if sb
+                else [],
+            },
+            ensure_ascii=False,
+        ),  # fmt: skip
     )
     nuevo = parsear(res.texto)
     if len(nuevo.escenas) != len(guion.escenas) or nuevo.reenganche != guion.reenganche:
@@ -286,7 +323,7 @@ def pulir(
     for a, b in zip(guion.escenas, nuevo.escenas, strict=True):  # las imagenes no se tocan
         b.prompt = a.prompt
     nuevo.estilo = guion.estilo
-    if errores := errores_de_guion(nuevo, cfg, wps):
+    if errores := errores_de_guion(nuevo, cfg, wps, sb):
         raise ValidationError("el pulido rompe las reglas: " + "; ".join(errores))
     return nuevo, res.coste.usd
 
@@ -295,9 +332,12 @@ def pedido_storyboard(sb: Storyboard) -> str:
     return (
         "Storyboard del reel (JSON). Escribe exactamente una escena por cada plan, en el mismo "
         "orden: la frase cuenta lo que pasa en su plan, sin saltos entre escenas, y su `prompt` "
-        "describe en ingles lo que se ve, con su tipo de plano. No describas al personaje ni el "
-        "escenario en el `prompt`: su ficha se anade sola a cada imagen. En `estilo` copia el del "
-        "storyboard.\n" + sb.model_dump_json(exclude={"premisa"})
+        "describe en ingles lo que se ve (`que_se_ve`), con su tipo de plano. No describas la "
+        "identidad del personaje ni el escenario en el `prompt`: su ficha se anade sola a cada "
+        "imagen (la ropa, la pose y la expresion de la escena si). Si un plan tiene `carteles`, su "
+        "frase dice literalmente la `palabra` de cada uno. Si tiene `animacion`, su frase nombra "
+        "sus lineas en el mismo orden. En `estilo` copia el del storyboard.\n"
+        + sb.model_dump_json(exclude={"premisa"})
     )
 
 
@@ -310,12 +350,13 @@ def escribir_guion(
     wps: float | None,
     ctx: Contexto | None = None,
     storyboard: Storyboard | None = None,
+    critico: LLMProvider | None = None,
 ) -> tuple[Guion, Coste]:
-    """Premisas -> mejor de N -> pulido. Cada etapa cae con un aviso; sin candidatos validos,
+    """Premisas -> mejor de N -> pulido. `critico`: el LLM que puntua (por defecto, `llm`). Cada etapa cae con un aviso; sin candidatos validos,
     un solo intento como siempre (`pedir_guion`). Con storyboard, la premisa ya viene en el y
     cada candidato escribe sus escenas a partir de el."""
     usd, premisa = 0.0, storyboard.premisa if storyboard else ""
-    n_escenas = len(storyboard.escenas) if storyboard else None
+    critico = critico or llm
     if cfg.premisas > 0 and storyboard is None:
         try:
             p, gasto = elegir_premisa(llm, sistema, idea, cfg.premisas)
@@ -350,7 +391,7 @@ def escribir_guion(
             )
         )
         try:
-            return pedir_guion(llm, sistema, pedido, cfg, log, wps, n_escenas)
+            return pedir_guion(llm, sistema, pedido, cfg, log, wps, storyboard)
         except (ValidationError, ProviderError) as e:
             log.warning("guion: el candidato %d no vale (%s)", k, e)
             return None
@@ -362,7 +403,7 @@ def escribir_guion(
     if not validos:
         log.warning("guion: ningun candidato valido: un solo intento con la idea")
         unico = base if storyboard else idea
-        g, coste = pedir_guion(llm, sistema, unico, cfg, log, wps, n_escenas)
+        g, coste = pedir_guion(llm, sistema, unico, cfg, log, wps, storyboard)
         return g, Coste(usd=usd + coste.usd, detalle=coste.detalle)
 
     guiones = [g for g, _ in validos]
@@ -370,7 +411,7 @@ def escribir_guion(
     notas: list[dict[str, Any]] = [{} for _ in guiones]
     if len(guiones) > 1:
         try:
-            notas, gasto = puntuar(llm, sistema, idea, premisa, guiones, storyboard)
+            notas, gasto = puntuar(critico, sistema, idea, premisa, guiones, storyboard)
             usd += gasto
             elegido = max(range(len(guiones)), key=lambda i: (notas[i]["total"], -i))
             log.info("guion: el critico elige el candidato %d (%s)", elegido + 1,
@@ -396,10 +437,10 @@ def escribir_guion(
 
     if cfg.pulido:
         try:
-            pulido, gasto = pulir(llm, sistema, guion, cfg, wps)
+            pulido, gasto = pulir(llm, sistema, guion, cfg, wps, storyboard)
             usd += gasto
             pulido, gasto = sin_perder_coherencia(
-                llm, sistema, idea, premisa, guion, pulido, storyboard, log
+                critico, sistema, idea, premisa, guion, pulido, storyboard, log
             )
             usd += gasto
             guion = pulido

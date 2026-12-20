@@ -17,12 +17,19 @@ from reelgen import pipeline
 from reelgen.config import Secretos, cargar
 from reelgen.pasos.base import Contexto
 from reelgen.pasos.montaje import PasoMontaje, Receta, receta_de
+from reelgen.providers.llm import fake
 from reelgen.providers.llm.fake import storyboard
 
 # respecto a la mediana de los 6 fotogramas vecinos
 MAX_DESPLAZAMIENTO = 0.0015  # fraccion del ancho (1,6 px a 1080; zoompan necesitaba 5 px)
 MAX_ZOOM = 0.0015  # cambio relativo de escala, fuera de los golpes (zoompan: 0,8 %)
 MAX_TEMBLOR = 0.0002  # desviacion tipica de la velocidad de un paneo (0,2 px a 1080; zoompan ~0,4)
+
+
+@pytest.fixture(autouse=True)
+def sin_recursos(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Los carteles y las escenas animadas (el lapiz) cambian la imagen a proposito."""
+    monkeypatch.setattr(fake, "EXTRAS", {})
 
 
 def montar_dry_run(tmp_path: Path, movimiento: str) -> tuple[Contexto, Receta, list[Paso]]:

@@ -36,6 +36,12 @@ class GuionCfg(_Seccion):
     pulido: bool = True  # ultima pasada: quita relleno y afila el remate
     modelo: str = "sonnet"  # alias para `claude -p --model`
     modelo_openrouter: str = "anthropic/claude-sonnet-4.5"
+    # backend y modelo por etapa; "" = los del guion (`proveedor` y su modelo). El modelo es el de
+    # ese backend: alias de `claude -p` (opus, sonnet) o id de OpenRouter (anthropic/claude-opus-5.5)
+    proveedor_storyboard: str = ""  # storyboard y premisas
+    modelo_storyboard: str = ""
+    proveedor_critico: str = ""  # puntua candidatos y el pulido
+    modelo_critico: str = ""
     prompt: str = "curiosidad.md"
     estilo_visual: str = ""
     reintentos: int = 2
@@ -59,6 +65,27 @@ class GuionCfg(_Seccion):
         lo = self.palabras_min if self.palabras_min is not None else round(self.duracion_min_s * r)
         hi = self.palabras_max if self.palabras_max is not None else round(self.duracion_max_s * r)
         return lo, hi
+
+    def escenas_max_para(self, wps: float | None = None) -> int:
+        """Escenas que caben en el maximo de palabras: el gancho (3 o mas) y el resto con su
+        minimo por escena mas una palabra de margen. Con el minimo justo (11 escenas en 53
+        palabras) el guion no tiene por donde moverse y los candidatos fallan."""
+        _, hi = self.limites_palabras(wps)
+        cabe = 1 + (hi - 3) // (self.palabras_escena_min + 1)
+        return max(self.escenas_min, min(self.escenas_max, cabe))
+
+
+# no son reglas del guion: cambiarlos no debe rehacer guiones ni storyboards ya hechos
+MODELOS_POR_ETAPA = {
+    "proveedor_storyboard",
+    "modelo_storyboard",
+    "proveedor_critico",
+    "modelo_critico",
+}
+
+
+def reglas_guion(g: GuionCfg) -> dict[str, Any]:
+    return g.model_dump(exclude=MODELOS_POR_ETAPA)
 
 
 class VozCfg(_Seccion):
@@ -93,6 +120,25 @@ class SubtitulosCfg(_Seccion):
     color_enfasis: str = "FF8C00"  # naranja
     escala_enfasis: float = 1.25
     umbral_coincidencia: float = 0.8  # voz manual: similitud minima con el guion para corregir
+
+
+class CartelesCfg(_Seccion):
+    """Carteles con una palabra o dato clave ("30 PAGINAS") que el storyboard marca en una
+    escena; se dibujan en la pasada final cuando la voz dice su palabra."""
+
+    max_por_reel: int = 4  # se valida en el storyboard (0 = sin carteles)
+    duracion_s: float = 1.6
+    fuente: str = "DejaVu Sans"
+    tamano: int = 110
+    color_texto: str = "FFD400"  # RGB hex, en negrita
+    color_fondo: str = "141414"
+    opacidad_fondo: float = 0.85
+    radio: int = 36  # esquinas redondeadas (px)
+    relleno: int = 44  # margen del texto dentro del fondo (px)
+    posicion_y: float = 0.30  # centro del cartel (fraccion del alto)
+    # subtitulos mientras hay un cartel: "reducir" (mas pequenos y tenues), "ocultar" o "normal"
+    subtitulos: Literal["reducir", "ocultar", "normal"] = "reducir"
+    escala_subtitulos: float = 0.7
 
 
 class ImagenesCfg(_Seccion):
@@ -202,6 +248,7 @@ class Config(BaseSettings):
     voz: VozCfg = VozCfg()
     subtitulos: SubtitulosCfg = SubtitulosCfg()
     imagenes: ImagenesCfg = ImagenesCfg()
+    carteles: CartelesCfg = CartelesCfg()
     edicion: EdicionCfg = EdicionCfg()
     profundidad: ProfundidadCfg = ProfundidadCfg()
     montaje: MontajeCfg = MontajeCfg()

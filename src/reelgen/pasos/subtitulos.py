@@ -6,7 +6,7 @@ import unicodedata
 from typing import Any
 
 from ..artefactos import escribir_atomico, hash_artefacto
-from ..config import MontajeCfg, SubtitulosCfg
+from ..config import CartelesCfg, MontajeCfg, SubtitulosCfg
 from ..costes import Coste
 from ..errores import ProviderError
 from ..ffmpeg import duracion, silencio_final
@@ -33,16 +33,67 @@ def _escala(pct: float) -> str:
     return rf"\fscx{n}\fscy{n}"
 
 
+def ancho_texto(texto: str, fuente: str, tamano: int) -> float:
+    """Ancho aproximado en px de `texto` en negrita como lo pinta libass (su `Fontsize` es la
+    altura de linea, no el cuerpo de la fuente)."""
+    from ..plantillas import fuente as cargar_fuente  # Pillow solo hace falta con carteles
+
+    f = cargar_fuente(f"{fuente}:bold", 100)
+    asc, desc = f.getmetrics()
+    return float(
+        cargar_fuente(f"{fuente}:bold", round(tamano * 100 / (asc + desc))).getlength(texto)
+    )
+
+
+def caja_redondeada(w: float, h: float, r: float) -> str:
+    """Dibujo ASS (\\p1) de un rectangulo redondeado de w x h con radio r."""
+    r = min(r, w / 2, h / 2)
+    k = r * 0.448  # bezier que aproxima un cuarto de circulo
+    n = [round(x) for x in (w, h, r, k, w - r, h - r, w - k, h - k)]
+    w_, h_, r_, k_, wr, hr, wk, hk = n
+    return (
+        f"m {r_} 0 l {wr} 0 b {wk} 0 {w_} {k_} {w_} {r_} l {w_} {hr} b {w_} {hk} {wk} {h_} {wr} {h_} "
+        f"l {r_} {h_} b {k_} {h_} 0 {hk} 0 {hr} l 0 {r_} b 0 {k_} {k_} 0 {r_} 0"
+    )
+
+
+def lineas_carteles(
+    carteles: list[tuple[str, float, float]], c: CartelesCfg, mon: MontajeCfg
+) -> list[str]:
+    """Fondo oscuro redondeado y texto en negrita; entran creciendo con un pequeno rebote cuando
+    la voz dice la palabra y se desvanecen."""
+    x, y = mon.ancho // 2, round(mon.alto * c.posicion_y)
+    anim = r"\fad(90,320)\fscx35\fscy35\t(0,170,\fscx112\fscy112)\t(170,260,\fscx100\fscy100)"
+    alfa = f"&H{round((1 - c.opacidad_fondo) * 255):02X}&"
+    out = []
+    for texto, ini, fin in carteles:
+        ancho = min(mon.ancho * 0.92, ancho_texto(texto, c.fuente, c.tamano) + 2 * c.relleno)
+        alto = c.tamano + c.relleno * 1.2
+        caja = (
+            rf"{{\an5\pos({x},{y})\bord0\shad0\1c{ass_color(c.color_fondo)}\1a{alfa}{anim}\p1}}"
+            + caja_redondeada(ancho, alto, c.radio)
+        )
+        letras = rf"{{\an5\pos({x},{y})\b1\bord0\shad0\1c{ass_color(c.color_texto)}{anim}}}{texto}"
+        out.append(f"Dialogue: 3,{t_ass(ini)},{t_ass(fin)},Cartel,,0,0,0,,{caja}")
+        out.append(f"Dialogue: 4,{t_ass(ini)},{t_ass(fin)},Cartel,,0,0,0,,{letras}")
+    return out
+
+
 def generar_ass(
     palabras: list[Palabra],
     cfg: SubtitulosCfg,
     mon: MontajeCfg,
     titular: str = "",
     total: float = 0.0,
+    carteles: list[tuple[str, float, float]] | None = None,
+    ccfg: CartelesCfg | None = None,
 ) -> str:
     """Subtitulos de grupos de N palabras: la que suena en amarillo y algo mas grande; las de
-    enfasis, en otro color y mas grandes al sonar. Opcional: titular al inicio y barra de progreso.
+    enfasis, en otro color y mas grandes al sonar. Opcional: titular al inicio, barra de progreso
+    y carteles (`(texto, ini, fin)`); mientras hay un cartel, los subtitulos se reducen o se
+    ocultan segun `ccfg.subtitulos`.
     """
+    carteles, ccfg = carteles or [], ccfg or CartelesCfg()
     cab = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {mon.ancho}
@@ -53,6 +104,7 @@ WrapStyle: 0
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Reel,{cfg.fuente},{cfg.tamano},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,7,3,2,60,60,{cfg.margen_v},1
 Style: Titular,{cfg.fuente},{round(cfg.tamano * 1.7)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,10,4,5,60,60,0,1
+Style: Cartel,{ccfg.fuente},{ccfg.tamano},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -65,29 +117,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         fin_grupo = grupos[gi + 1][0].ini if gi + 1 < len(grupos) else grupo[-1].fin + 0.4
         for k, w in enumerate(grupo):
             fin = grupo[k + 1].ini if k + 1 < len(grupo) else fin_grupo
+            con_cartel = any(a < (w.ini + fin) / 2 < b for _, a, b in carteles)
+            if con_cartel and ccfg.subtitulos == "ocultar":
+                continue
+            base = ccfg.escala_subtitulos if con_cartel and ccfg.subtitulos == "reducir" else 1.0
+            reset = "{\\c&HFFFFFF&" + _escala(base) + "}"
             partes = []
             for j, x in enumerate(grupo):
                 t = x.w.upper() if cfg.mayusculas else x.w
                 sonando = j == k
                 if x.enfasis:
-                    escala = _escala(cfg.escala_enfasis if sonando else 1.0)
-                    partes.append(
-                        "{\\c" + enfasis + escala + "}" + t + "{\\c&HFFFFFF&\\fscx100\\fscy100}"
-                    )
+                    escala = _escala(base * (cfg.escala_enfasis if sonando else 1.0))
+                    partes.append("{\\c" + enfasis + escala + "}" + t + reset)
                 elif sonando:  # palabra que suena: amarilla y un poco mas grande
                     partes.append(
-                        "{\\c"
-                        + activo
-                        + _escala(cfg.escala_activa)
-                        + "}"
-                        + t
-                        + "{\\c&HFFFFFF&\\fscx100\\fscy100}"
+                        "{\\c" + activo + _escala(base * cfg.escala_activa) + "}" + t + reset
                     )
                 else:
                     partes.append(t)
-            lineas.append(
-                f"Dialogue: 0,{t_ass(w.ini)},{t_ass(fin)},Reel,,0,0,0,,{' '.join(partes)}"
-            )
+            prefijo = r"{\alpha&H50&" + _escala(base) + "}" if base != 1.0 else ""
+            texto = prefijo + " ".join(partes)
+            lineas.append(f"Dialogue: 0,{t_ass(w.ini)},{t_ass(fin)},Reel,,0,0,0,,{texto}")
     if titular and mon.titular:
         txt = titular.upper() if cfg.mayusculas else titular
         anim = r"\fad(0,250)\fscx40\fscy40\t(0,220,\fscx100\fscy100)"
@@ -103,6 +153,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         dibujo = f"m 0 0 l {mon.ancho} 0 {mon.ancho} {h} 0 {h}"
         etiquetas = rf"\an7\pos(0,{mon.alto - h})\bord0\shad0\1c&HFFFFFF&\1a&H40&\p1{clip0}\t(0,{ms},{clip1})"
         lineas.append(f"Dialogue: 2,{t_ass(0)},{t_ass(total)},Reel,,0,0,0,,{{{etiquetas}}}{dibujo}")
+    lineas += lineas_carteles(carteles, ccfg, mon)
     return cab + "\n".join(lineas) + "\n"
 
 

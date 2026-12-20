@@ -26,6 +26,11 @@ Paro al final de cada fase para que pruebes. No toco nada hasta tu OK.
 - Clips por plano en `clips/<huella>.mp4` (libx264 crf 12, mismos codec, tamano, fps, pix_fmt y timebase), concat demuxer sin recodificar y pasada final con golpes, subtitulos y audio. Se comprueba que cada clip tiene exactamente los fotogramas del plano.
 - `tests/movimiento.py` mide ahora con flujo optico (Lucas-Kanade + semejanza): la correlacion de fase sesgaba los movimientos subpixel hacia el pixel entero. `test_saltos` exige 3,3 veces menos salto que antes y velocidad constante en los paneos, en los dos modos.
 
+## Fase narrativa libre y recursos (hecha, diciembre de 2026)
+- Storyboard por objetivos (gancho, arco emocional, variedad, remate) y no por cuotas; ficha solo de identidad; `animo` por escena traducido en expresion, postura, luz y color; planos sin personaje permitidos; "no text" reforzado en cada prompt.
+- Backend y modelo por etapa (storyboard, guion, critico) en `[guion]`, sin cambiar huellas antiguas. Critico con enganche y variedad.
+- Carteles por palabra (ASS en la pasada final, `.final.ass`) con subtitulos discretos; plantillas `lista_escrita`, `tachado` y `contador` (`plantillas.py`) renderizadas como clips.
+
 ## Dudas nuevas y pendientes
 - `--reanudar` y `--rehacer` ahora son casi redundantes con la caché por huella. Propongo mantenerlos como atajos: `--rehacer` borra huellas, `--reanudar` solo reejecuta.
 - Capa "preset de formato" va tras `config.toml` y antes de overrides por vídeo: ¿`--formato` se guarda en el `config.toml` del vídeo para reanudar igual? Propongo que sí.

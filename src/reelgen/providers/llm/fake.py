@@ -92,10 +92,20 @@ def storyboard() -> dict[str, Any]:
         "estilo": ESTILO,
         "escenas": [
             {"que_pasa": t, "que_se_ve": p, "escenario": e, "personaje": pj, "plano": pl,
-             "camara": c, "motivo": "prueba", "parallax": px}
-            for (t, p, _), (e, pj, pl, c, px) in zip(ESCENAS, PLANES, strict=True)
+             "camara": c, "motivo": "prueba", "parallax": px, "animo": ANIMOS[i],
+             **EXTRAS.get(i, {})}
+            for i, ((t, p, _), (e, pj, pl, c, px)) in enumerate(zip(ESCENAS, PLANES, strict=True))
         ],
     }  # fmt: skip
+
+
+ANIMOS = ["asombro", "curiosidad", "curiosidad", "misterio", "asombro", "intriga",
+          "asombro", "diversion", "calma", "asombro"]  # fmt: skip
+# recursos del storyboard falso: un cartel en el gancho y una lista escrita (escenas desde 0)
+EXTRAS: dict[int, dict[str, Any]] = {
+    0: {"carteles": [{"texto": "3 CORAZONES", "palabra": "corazones"}]},
+    4: {"animacion": {"plantilla": "lista_escrita", "lineas": ["cobre", "no hierro", "oxigeno"]}},
+}
 
 
 class FakeLLM:
@@ -134,7 +144,8 @@ class FakeLLM:
             notas = [
                 {"candidato": c["candidato"], "comentario": "prueba"}
                 | dict.fromkeys(
-                    ("gancho", "sorpresa", "ritmo", "remate", "coherencia"), 5 + c["candidato"]
+                    ("gancho", "enganche", "sorpresa", "variedad", "ritmo", "remate", "coherencia"),
+                    5 + c["candidato"],
                 )
                 for c in datos["candidatos"]
             ]

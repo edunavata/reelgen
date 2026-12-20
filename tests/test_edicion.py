@@ -220,7 +220,7 @@ def ctx_edicion(tmp_path: Path, llm: object | None = None, **cfg: object) -> Con
         log=logging.getLogger("t_edicion"),
     )
     if llm:
-        c._proveedores[("llm", "stub/propia")] = llm
+        c._proveedores[("llm", "stub/sonnet/anthropic/claude-sonnet-4.5")] = llm
     return c
 
 

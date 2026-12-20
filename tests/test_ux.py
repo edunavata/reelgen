@@ -427,7 +427,9 @@ def _mtimes(home: Path, patron: str) -> dict[str, int]:
 def test_profundidad_es_una_pieza_con_huella_por_escena(home: Path, tmp_path: Path) -> None:
     assert "profundidad" in runner.invoke(app, ["estado"]).output
     antes = _mtimes(home, "profundidad_*.png")
-    assert len(antes) == 10 and set(meta(home).profundidad) == {f"{i:02d}" for i in range(1, 11)}
+    animada = {"05"}  # la escena 5 del storyboard falso se dibuja con su plantilla
+    esperadas = {f"{i:02d}" for i in range(1, 11)} - animada
+    assert len(antes) == 9 and set(meta(home).profundidad) == esperadas
     ffmpeg(
         "-f", "lavfi", "-i", "color=c=blue:s=720x1280", "-frames:v", "1", str(tmp_path / "a.png")
     )
@@ -439,7 +441,7 @@ def test_profundidad_es_una_pieza_con_huella_por_escena(home: Path, tmp_path: Pa
 
     r = runner.invoke(app, ["fijar", "profundidad"])
     assert r.exit_code == 0 and "profundidad fijada" in r.output, r.output
-    assert runner.invoke(app, ["usar", "imagen:5", str(tmp_path / "b.png")]).exit_code == 0
+    assert runner.invoke(app, ["usar", "imagen:6", str(tmp_path / "b.png")]).exit_code == 0
     assert _mtimes(home, "profundidad_*.png") == despues  # fijada: no se recalcula
     assert runner.invoke(app, ["soltar", "profundidad"]).exit_code == 0
 

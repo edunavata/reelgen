@@ -6,6 +6,7 @@ de proyecto. `--bare` no sirve aqui porque desactiva el login por suscripcion.
 """
 
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -59,7 +60,13 @@ class ClaudeCLI:
                 f"`claude -p` no devolvio JSON (codigo {codigo}): {detalle}"
             ) from None
         if codigo != 0 or datos.get("is_error"):
-            raise ProviderError(f"`claude -p` fallo: {str(datos.get('result', err))[:400]}")
+            motivo = str(datos.get("result") or err or datos.get("subtype", ""))[:400]
+            if re.search(r"usage limit|rate.?limit|limit reached|quota|\b429\b", motivo, re.I):
+                raise ProviderError(
+                    f"`claude -p` ha agotado el limite de la suscripcion ({motivo}). Espera a que "
+                    "se renueve o cambia el backend de esa etapa a openrouter en config.toml"
+                )
+            raise ProviderError(f"`claude -p` fallo: {motivo}")
         texto = datos.get("result")
         if not isinstance(texto, str) or not texto.strip():
             raise ProviderError("`claude -p` devolvio un resultado vacio")

@@ -11,6 +11,7 @@ from ..errores import ConfigError
 
 REGISTRO: dict[tuple[str, str], str] = {
     ("llm", "claude"): "reelgen.providers.llm.claude_cli:ClaudeCLI",
+    ("llm", "claude_cli"): "reelgen.providers.llm.claude_cli:ClaudeCLI",
     ("llm", "openrouter"): "reelgen.providers.llm.openrouter:OpenRouterLLM",
     ("llm", "fake"): "reelgen.providers.llm.fake:FakeLLM",
     ("tts", "elevenlabs"): "reelgen.providers.tts.elevenlabs:ElevenLabs",

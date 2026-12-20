@@ -69,8 +69,9 @@ def test_reglas_del_storyboard() -> None:
 
 def test_el_guion_debe_tener_una_escena_por_plan() -> None:
     g = Guion.model_validate_json(FakeLLM().completar("s", "idea").texto)
-    assert errores_de_guion(g, GuionCfg(), n_escenas=10) == []
-    assert any("el storyboard tiene 11" in x for x in errores_de_guion(g, GuionCfg(), None, 11))
+    assert errores_de_guion(g, GuionCfg(), sb=sb()) == []
+    once = sb(escenas=storyboard()["escenas"] + storyboard()["escenas"][:1])
+    assert any("el storyboard tiene 11" in x for x in errores_de_guion(g, GuionCfg(), None, once))
 
 
 def test_storyboard_con_premisa_y_el_guion_se_escribe_desde_el(tmp_path: Path) -> None:
@@ -173,9 +174,14 @@ def test_ficha_identica_y_referencias_de_personaje_y_escenario(tmp_path: Path) -
     PasoImagenes().run(ctx)
     retrato, refs = prov.pedidos["personaje"]
     assert "reddish-brown mottled skin" in retrato and refs == []
-    ficha = "Main character, Pulpo: a common octopus with reddish-brown mottled skin"
+    ficha = "Main character, Pulpo (identity): a common octopus with reddish-brown mottled skin"
     p = {k: v for k, v in prov.pedidos.items() if k.startswith("img_")}
-    assert all(ficha in p[f"img_{i:02d}"][0] for i in (1, 2, 3, 5, 6, 7))
+    assert all(ficha in p[f"img_{i:02d}"][0] for i in (1, 2, 3, 6, 7))
+    assert "img_05" not in p  # escena animada: sin imagen
+    assert "Mood: asombro, conveyed through the character's facial expression" in p["img_01"][0]
+    assert "Mood: misterio, conveyed through the lighting" in p["img_04"][0]  # sin personaje
+    assert all("Absolutely no text" in v[0] for v in prov.pedidos.values())
+    assert "clothes, pose and expression as described for this scene" in p["img_02"][0]
     assert ficha not in p["img_04"][0]  # la escena 4 no tiene personaje
     assert p["img_01"][1] == ["personaje.png"]  # primera vez en el arrecife: solo el retrato
     assert p["img_02"][1] == ["personaje.png", "img_01.png"]  # el arrecife se repite

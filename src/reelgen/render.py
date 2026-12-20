@@ -167,7 +167,12 @@ def escribir_clip(
     mapa: np.ndarray | None,
     destino: Path,
 ) -> None:
-    """Codifica el plano. Todos los clips salen con el mismo codec, tamano, fps, pix_fmt y
+    """Codifica el plano con el movimiento de camara."""
+    codificar(fotogramas(c, cfg, par, img, mapa), cfg, destino)
+
+
+def codificar(frames: Iterator[np.ndarray], cfg: MontajeCfg, destino: Path) -> None:
+    """Codifica fotogramas BGR. Todos los clips salen con el mismo codec, tamano, fps, pix_fmt y
     timebase: se concatenan sin recodificar. crf bajo: se vuelven a codificar en la pasada final."""
     cmd = [
         "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
@@ -180,7 +185,7 @@ def escribir_clip(
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     assert proc.stdin is not None
     try:
-        for fr in fotogramas(c, cfg, par, img, mapa):
+        for fr in frames:
             proc.stdin.write(fr.tobytes())
     except BrokenPipeError:
         pass  # ffmpeg ha muerto: su error sale abajo

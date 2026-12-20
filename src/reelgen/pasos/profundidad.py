@@ -60,8 +60,8 @@ class PasoProfundidad(Paso):
     def salida_valida(self, ctx: Contexto) -> bool:
         if not self._activo(ctx):
             return True
-        n = len(ctx.guion().escenas)
-        return all(ctx.ruta(ruta_mapa(i)).exists() for i in range(1, n + 1))
+        # las escenas animadas no tienen imagen ni mapa
+        return all(ctx.ruta(ruta_mapa(i)).exists() for i, _ in self._imagenes(ctx))
 
     def run(self, ctx: Contexto) -> Coste:
         if not self._activo(ctx):

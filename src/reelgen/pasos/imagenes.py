@@ -33,16 +33,30 @@ def huella_escena(prompt: str, estilo: str, modelo: str, proveedor: str) -> str:
     return sha_json([VERSION, prompt, estilo, modelo, proveedor])
 
 
+# el modelo de imagen tiende a rotular calendarios, pantallas y carteles: se pide en cada prompt
+SIN_TEXTO = (
+    "Absolutely no text anywhere: no letters, numbers, words, captions, labels, logos or signs; "
+    "calendars, screens, books, packaging and signs are blank or seen from an angle where "
+    "nothing is legible"
+)
+
+
 def ficha_personaje(sb: Storyboard) -> str:
     assert sb.personaje is not None
-    return f"Main character, {sb.personaje.nombre}: {sb.personaje.descripcion}"
+    return f"Main character, {sb.personaje.nombre} (identity): {sb.personaje.descripcion}"
 
 
 def prompt_retrato(sb: Storyboard) -> str:
     return (
-        f"Character reference sheet: full body portrait, standing, facing the camera, plain "
-        f"neutral background. {ficha_personaje(sb)}. {sb.estilo}"
+        f"Character identity reference: full body portrait, standing, facing the camera, neutral "
+        f"expression, plain simple clothes, plain neutral background. {ficha_personaje(sb)}. "
+        f"{sb.estilo}. {SIN_TEXTO}"
     )
+
+
+def animada(sb: Storyboard | None, n: int, i: int) -> bool:
+    """La escena i (desde 1) se dibuja con una plantilla de animacion: no lleva imagen."""
+    return bool(sb and len(sb.escenas) == n and sb.escenas[i - 1].animacion)
 
 
 def referencia_escenario(sb: Storyboard, i: int) -> int | None:
@@ -50,14 +64,15 @@ def referencia_escenario(sb: Storyboard, i: int) -> int | None:
     e = sb.escenas[i - 1].escenario
     if not e:
         return None
-    primera = next(k for k, p in enumerate(sb.escenas, 1) if p.escenario == e)
+    primera = next(k for k, p in enumerate(sb.escenas, 1) if p.escenario == e and not p.animacion)
     return primera if primera != i else None
 
 
 def prompt_escena(
     esc_prompt: str, sb: Storyboard, i: int, con_personaje: bool, con_lugar: bool
 ) -> str:
-    """Prompt final: lo que se ve + ficha (identica en cada escena) + plano + capas + estilo."""
+    """Prompt final: lo que se ve + ficha (identica en cada escena) + plano + animo + capas +
+    estilo + sin texto."""
     plan = sb.escenas[i - 1]
     partes = [esc_prompt.rstrip(". ")]
     if plan.personaje and sb.personaje:
@@ -66,6 +81,9 @@ def prompt_escena(
         lugar = next(x for x in sb.escenarios if x.id == plan.escenario)
         partes.append(f"Setting: {lugar.descripcion}")
     partes.append(f"Framing: {PLANOS[plan.plano]}")
+    if plan.animo:
+        quien = "the character's facial expression and body posture, " if plan.personaje else ""
+        partes.append(f"Mood: {plan.animo}, conveyed through {quien}the lighting and the colors")
     if plan.parallax:
         partes.append(
             "Layered composition with a clear foreground, a middle ground and a distant background"
@@ -73,7 +91,8 @@ def prompt_escena(
     refs = []
     if con_personaje:
         refs.append(
-            "keep the main character identical to the reference portrait (face, hair, clothes)"
+            "same person as the reference portrait (same face, hair and build); clothes, pose and "
+            "expression as described for this scene"
         )
     if con_lugar:
         refs.append(
@@ -81,7 +100,7 @@ def prompt_escena(
         )
     if refs:
         partes.append("Reference images: " + "; ".join(refs))
-    partes.append(sb.estilo)
+    partes += [sb.estilo, SIN_TEXTO]
     return ". ".join(partes)
 
 
@@ -160,8 +179,10 @@ class PasoImagenes(Paso):
         return Guion.model_validate_json(ctx.ruta("guion.json").read_text(encoding="utf-8"))
 
     def salida_valida(self, ctx: Contexto) -> bool:
-        n = len(self._guion(ctx).escenas)
-        return all(ficheros(ctx.carpeta, f"img_{i:02d}.*") for i in range(1, n + 1))
+        n, sb = len(self._guion(ctx).escenas), leer_storyboard(ctx)
+        return all(
+            animada(sb, n, i) or ficheros(ctx.carpeta, f"img_{i:02d}.*") for i in range(1, n + 1)
+        )
 
     def pedido(
         self, ctx: Contexto, guion: Guion, sb: Storyboard | None, i: int
@@ -189,6 +210,8 @@ class PasoImagenes(Paso):
     def estado_escena(self, ctx: Contexto, guion: Guion, i: int) -> tuple[bool, str]:
         """(pendiente, motivo) de la imagen de la escena i, segun su origen y su huella."""
         previas = ficheros(ctx.carpeta, f"img_{i:02d}.*")
+        if animada(leer_storyboard(ctx), len(guion.escenas), i):
+            return False, ""  # la dibuja su plantilla en el montaje
         if ctx.meta.origen.get(f"imagen:{i}", "generado") != "generado":
             return (not previas, "falta el fichero de la pieza manual/fijada")
         if not previas:
@@ -204,8 +227,11 @@ class PasoImagenes(Paso):
         return False, ""
 
     def escenas_pendientes(self, ctx: Contexto) -> list[int]:
-        g = self._guion(ctx)
-        return [i for i in range(1, len(g.escenas) + 1) if self.estado_escena(ctx, g, i)[0]]
+        g, sb = self._guion(ctx), leer_storyboard(ctx)
+        n = len(g.escenas)
+        return [
+            i for i in range(1, n + 1) if not animada(sb, n, i) and self.estado_escena(ctx, g, i)[0]
+        ]
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         if ctx.cfg.imagenes.proveedor == "fake":
@@ -218,8 +244,10 @@ class PasoImagenes(Paso):
         guion, c = self._guion(ctx), ctx.cfg.imagenes
         sb = leer_storyboard(ctx)
         prov: ImageProvider = ctx.proveedor("images", c.proveedor)
-        for sobra in ficheros(ctx.carpeta, "img_*"):  # escenas que ya no existen
-            if int(sobra.stem.split("_")[1]) > len(guion.escenas):
+        n = len(guion.escenas)
+        for sobra in ficheros(ctx.carpeta, "img_*"):  # escenas que ya no existen o son animadas
+            k = int(sobra.stem.split("_")[1])
+            if k > n or (animada(sb, n, k) and ctx.meta.origen.get(f"imagen:{k}") is None):
                 sobra.unlink()
 
         def una(i: int) -> Coste:
@@ -259,13 +287,14 @@ class PasoImagenes(Paso):
                     "Las ya generadas se conservan: vuelve a lanzar para reanudar"
                 ) from e
 
-        n = len(guion.escenas)
         usa_sb = sb is not None and len(sb.escenas) == n
         segunda = {i for i in range(1, n + 1) if usa_sb and sb and referencia_escenario(sb, i)}
+        dibujadas = {i for i in range(1, n + 1) if animada(sb, n, i)}
         total = 0.0
         with ThreadPoolExecutor(max_workers=c.paralelo, thread_name_prefix="img") as ex:
             # primero las que no dependen de otra imagen; luego las que la usan de referencia
-            for fase in ([i for i in range(1, n + 1) if i not in segunda], sorted(segunda)):
+            primera = [i for i in range(1, n + 1) if i not in segunda | dibujadas]
+            for fase in (primera, sorted(segunda - dibujadas)):
                 futuros = [ex.submit(con_contexto, i) for i in fase]
                 try:
                     for f in as_completed(futuros):

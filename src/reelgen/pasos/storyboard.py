@@ -12,13 +12,22 @@ from typing import Any
 import pydantic
 
 from ..artefactos import escribir_atomico, sha
-from ..config import GuionCfg
+from ..config import GuionCfg, reglas_guion
 from ..costes import Coste
 from ..errores import ProviderError, ValidationError
 from ..modelos import Storyboard, errores_de_storyboard
 from ..providers.base import LLMProvider
 from .base import Contexto, Paso
-from .guion import _json, _plantilla, _prompt_etapa, elegir_premisa, render_prompt
+from .guion import (
+    _json,
+    _plantilla,
+    _prompt_etapa,
+    elegir_premisa,
+    etapa_propia,
+    llm_de,
+    render_prompt,
+    wps_de,
+)  # fmt: skip
 
 
 def parsear(texto: str) -> Storyboard:
@@ -32,7 +41,13 @@ def parsear(texto: str) -> Storyboard:
 
 
 def pedir_storyboard(
-    llm: LLMProvider, sistema: str, entrada: str, cfg: GuionCfg, log: logging.Logger
+    llm: LLMProvider,
+    sistema: str,
+    entrada: str,
+    cfg: GuionCfg,
+    log: logging.Logger,
+    max_carteles: int = 4,
+    wps: float | None = None,
 ) -> tuple[Storyboard, float]:
     """Pide el storyboard y reintenta (hasta `reintentos`) con los errores concretos."""
     usuario, total = entrada, 0.0
@@ -43,7 +58,7 @@ def pedir_storyboard(
         try:
             sb: Storyboard | None = parsear(res.texto)
             assert sb is not None
-            errores = errores_de_storyboard(sb, cfg)
+            errores = errores_de_storyboard(sb, cfg, max_carteles, wps)
         except ValidationError as e:
             sb, errores = None, [str(e)]
         if not errores and sb is not None:
@@ -74,6 +89,14 @@ def es_anterior(ctx: Contexto) -> bool:
     )
 
 
+def prompt_storyboard(ctx: Contexto, wps: float | None = None) -> str:
+    """`wps`: ritmo medido de la voz. La huella usa el de la config: el ritmo medido cambia con
+    el tiempo y no debe rehacer storyboards ya hechos (como en el guion)."""
+    g = ctx.cfg.guion
+    datos = reglas_guion(g) | {"escenas_max": g.escenas_max_para(wps)}
+    return _prompt_etapa("storyboard", **datos, max_carteles=ctx.cfg.carteles.max_por_reel)
+
+
 class PasoStoryboard(Paso):
     nombre = "storyboard"
     pieza = "storyboard"
@@ -82,7 +105,7 @@ class PasoStoryboard(Paso):
     salidas = ("storyboard.json",)
 
     def proveedor(self, ctx: Contexto) -> str:
-        return ctx.cfg.guion.proveedor
+        return ctx.cfg.guion.proveedor_storyboard or ctx.cfg.guion.proveedor
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.cfg.guion
@@ -90,10 +113,11 @@ class PasoStoryboard(Paso):
             "proveedor": g.proveedor,
             "modelo": g.modelo_openrouter if g.proveedor == "openrouter" else g.modelo,
             "prompt": sha(
-                _prompt_etapa("storyboard", **g.model_dump())
+                prompt_storyboard(ctx)
                 + _plantilla(ctx)[1]
-                + json.dumps(g.model_dump(), sort_keys=True)
+                + json.dumps(reglas_guion(g), sort_keys=True)
             ),
+            **etapa_propia(g, "storyboard"),
         }
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
@@ -116,7 +140,7 @@ class PasoStoryboard(Paso):
         g = ctx.cfg.guion
         idea = ctx.ruta("idea.txt").read_text(encoding="utf-8").strip()
         reglas = render_prompt(ctx)
-        llm: LLMProvider = ctx.proveedor("llm", g.proveedor)
+        llm = llm_de(ctx, "storyboard")
         usd, premisa = 0.0, ""
         if g.premisas > 0:
             try:
@@ -134,15 +158,19 @@ class PasoStoryboard(Paso):
             {"tarea": "storyboard", "idea": idea, "premisa": premisa, "reglas": reglas},
             ensure_ascii=False,
         )
+        wps = wps_de(ctx)
         sb, gasto = pedir_storyboard(
-            llm, _prompt_etapa("storyboard", **g.model_dump()), entrada, g, ctx.log
-        )
+            llm, prompt_storyboard(ctx, wps), entrada, g, ctx.log,
+            ctx.cfg.carteles.max_por_reel, wps,
+        )  # fmt: skip
         sb.premisa = premisa
         ctx.log.info(
-            "storyboard: %d escenas, personaje: %s, camaras: %s",
+            "storyboard: %d escenas, personaje: %s, animos: %s, carteles: %d, animaciones: %s",
             len(sb.escenas),
             sb.personaje.nombre if sb.personaje else "ninguno",
-            ", ".join(e.camara for e in sb.escenas),
+            ", ".join(e.animo for e in sb.escenas),
+            sum(len(e.carteles) for e in sb.escenas),
+            ", ".join(e.animacion.plantilla for e in sb.escenas if e.animacion) or "ninguna",
         )
         escribir_atomico(ctx.ruta("storyboard.json"), sb.model_dump_json(indent=2))
         return Coste(usd=usd + gasto)

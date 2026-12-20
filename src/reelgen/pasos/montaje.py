@@ -25,11 +25,25 @@ from ..costes import Coste
 from ..errores import ConfigError, ProviderError
 from ..ffmpeg import correr, duracion
 from ..ffmpeg import fotogramas as contar_fotogramas
-from ..modelos import Edicion, EleccionMusica, Escena, Evento, Palabra, indices_de_escena
-from ..render import Camara, cargar_imagen, cargar_mapa, escribir_clip, retocar
+from ..modelos import (
+    Animacion,
+    Cartel,
+    Edicion,
+    EleccionMusica,
+    Escena,
+    Evento,
+    Palabra,
+    indices_de_escena,
+    token,
+)  # fmt: skip
+from ..plantillas import VERSION as VERSION_PLANTILLAS
+from ..plantillas import fotogramas as fotogramas_animados
+from ..plantillas import tiempos_de_lineas
+from ..render import Camara, cargar_imagen, cargar_mapa, codificar, escribir_clip, retocar
 from .base import Contexto, Paso, semilla_de
 from .guion import leer_storyboard
 from .profundidad import ruta_mapa
+from .subtitulos import generar_ass
 
 EXT_AUDIO = (".mp3", ".wav", ".ogg", ".flac", ".m4a")
 CATEGORIAS_SFX = ("whoosh", "pop", "transicion")
@@ -48,10 +62,12 @@ class Plano(Camara):
     """Camara (frames, mov, ancla ax/ay, tramo p0-p1 del recorrido de la escena, fuerza) + que
     imagen y que mapa de profundidad usa y donde cae en el reel."""
 
-    imagen: str
+    imagen: str  # "" en una escena animada
     escena: int  # indice desde 0
     f0: int  # frame de inicio en el reel
     mapa: str | None = None  # profundidad_NN.png; None = movimiento plano
+    anim: dict[str, Any] | None = None  # escena animada (plantillas.py) con sus tiempos
+    anim_f: int = 0  # fotograma de la escena animada en el que empieza este plano
 
 
 FUERZA_MEDIA = 1.6
@@ -71,6 +87,8 @@ class Receta:
     golpes: list[float] = field(default_factory=list)  # instantes de los golpes de zoom
     musica: str | None = None
     sfx: list[Sfx] = field(default_factory=list)
+    carteles: list[tuple[str, float, float]] = field(default_factory=list)  # (texto, ini, fin)
+    ass: str = "subs.ass"  # subtitulos que se queman (con carteles: los regenera el montaje)
 
 
 @dataclass
@@ -196,12 +214,19 @@ def construir_receta(
     seed: int,
     res: Recursos,
     mapas: list[str | None] | None = None,
+    anims: list[Animacion | None] | None = None,
+    carteles: list[list[Cartel]] | None = None,
+    cartel_s: float = 1.6,
 ) -> Receta:
     """El movimiento de cada escena es continuo: al partirla en planos, cada uno sigue el tramo
     siguiente del mismo recorrido con la misma ancla (cambiarla descoloca la imagen de golpe) y
-    sin efecto de sonido. Los efectos salen solo de los eventos de la edicion."""
-    inicios = inicios_de_escena([e.texto for e in escenas], pals)
+    sin efecto de sonido. Los efectos salen solo de los eventos de la edicion. Una escena animada
+    se dibuja con su plantilla, con cada linea cuando la voz la dice; cada cartel aparece cuando
+    la voz dice su palabra."""
+    textos = [e.texto for e in escenas]
+    inicios = inicios_de_escena(textos, pals)
     trozos = dividir_en_planos(inicios, total, cfg)
+    rangos = rangos_de_escena(textos, pals)
     movs = {e.escena - 1: e for e in edicion.escenas}
     planos: list[Plano] = []
     for esc in range(len(escenas)):
@@ -211,6 +236,16 @@ def construir_receta(
         fuerza = FUERZA_MEDIA if e and e.intensidad == "media" else 1.0
         ax, ay = ancla(seed, esc)
         suma, acum = sum(fr for _, _, fr in propios), 0
+        anim = None
+        if anims and anims[esc] and propios:
+            a = anims[esc]
+            assert a is not None
+            t0, dur = propios[0][1] / cfg.fps, suma / cfg.fps
+            ini, fin = rangos[esc]
+            anim = a.model_dump() | {
+                "dur": dur,
+                "tiempos": tiempos_de_lineas(a.lineas, pals[ini:fin], t0, dur) if a.lineas else [],
+            }
         for _, f0, fr in propios:
             p0, p1 = acum / suma, (acum + fr) / suma
             acum += fr
@@ -226,7 +261,9 @@ def construir_receta(
                     p0=p0,
                     p1=p1,
                     fuerza=fuerza,
-                    mapa=mapas[esc] if mapas else None,
+                    mapa=mapas[esc] if mapas and not anim else None,
+                    anim=anim,
+                    anim_f=f0 - propios[0][1],
                 )
             )
     receta = Receta(planos, total, musica=str(res.musica) if res.musica else None)
@@ -235,7 +272,38 @@ def construir_receta(
         receta.golpes = [pals[v.palabra].ini for v in evs if v.tipo == "golpe_zoom"]
     if cfg.sfx:
         receta.sfx = _efectos(cfg, evs, pals, res, random.Random(seed ^ 0x5F))
+    if carteles:
+        receta.carteles = tiempos_de_carteles(carteles, pals, rangos, total, cartel_s)
     return receta
+
+
+def rangos_de_escena(textos: list[str], pals: list[Palabra]) -> list[tuple[int, int]]:
+    """[ini, fin) de las palabras (en palabras.json) de cada escena."""
+    idx = indices_de_escena(textos, len(pals)) + [len(pals)]
+    return [(idx[i], idx[i + 1]) for i in range(len(textos))]
+
+
+def tiempos_de_carteles(
+    carteles: list[list[Cartel]],
+    pals: list[Palabra],
+    rangos: list[tuple[int, int]],
+    total: float,
+    dur: float,
+) -> list[tuple[str, float, float]]:
+    """(texto, ini, fin) de cada cartel: aparece cuando suena su palabra dentro de su escena (si
+    no suena, al empezar la escena) y se va antes de que llegue el siguiente."""
+    out: list[tuple[str, float]] = []
+    for esc, lista in enumerate(carteles):
+        ini, fin = rangos[esc] if esc < len(rangos) else (0, 0)
+        for c in lista:
+            k = next((k for k in range(ini, fin) if token(pals[k].w) == token(c.palabra)), ini)
+            if k < len(pals):
+                out.append((c.texto, pals[k].ini))
+    out.sort(key=lambda x: x[1])
+    return [
+        (texto, t, min(t + dur, out[i + 1][1] - 0.05 if i + 1 < len(out) else total, total))
+        for i, (texto, t) in enumerate(out)
+    ]
 
 
 def _efectos(
@@ -312,7 +380,7 @@ def construir_comando(cfg: MontajeCfg, receta: Receta, lista: str, salida: str) 
     cadena = "[0:v]setsar=1"
     if receta.golpes:
         cadena += "," + _golpe(receta.golpes, cfg)
-    filtros.append(f"{cadena},subtitles=subs.ass,format=yuv420p[vout]")
+    filtros.append(f"{cadena},subtitles={receta.ass},format=yuv420p[vout]")
 
     # --- audio: voz, musica con ducking y efectos; limitador final sobre toda la mezcla ---
     loud = f"[1:a]loudnorm=I={cfg.lufs}:TP=-1.5:LRA=11"
@@ -372,6 +440,11 @@ MOTOR = 1  # sube si cambia lo que el motor dibuja: invalida todos los clips
 
 def clave_clip(carpeta: Path, p: Plano, cfg: MontajeCfg, par: ParallaxCfg) -> str:
     """Huella de un clip: solo lo que cambia sus fotogramas (no su posicion en el reel)."""
+    if p.anim:
+        return sha_json(
+            [MOTOR, "anim", VERSION_PLANTILLAS, p.anim, p.anim_f, p.frames,
+             [cfg.ancho, cfg.alto, cfg.fps, cfg.preset]]
+        )[:24]  # fmt: skip
     mapa = sha((carpeta / p.mapa).read_bytes()) if p.mapa else None
     return sha_json(
         [
@@ -383,6 +456,15 @@ def clave_clip(carpeta: Path, p: Plano, cfg: MontajeCfg, par: ParallaxCfg) -> st
             par.model_dump() if mapa else None,
         ]
     )[:24]
+
+
+def _cerrar_clip(p: Plano, tmp: Path, ruta: Path, t0: float) -> float:
+    if (n := contar_fotogramas(tmp)) != p.frames:
+        raise ProviderError(
+            f"El clip de la escena {p.escena + 1} tiene {n} fotogramas y no {p.frames}"
+        )
+    tmp.replace(ruta)
+    return time.perf_counter() - t0
 
 
 def renderizar_planos(
@@ -397,20 +479,18 @@ def renderizar_planos(
 
     def uno(ruta: Path, p: Plano) -> float:
         t0 = time.perf_counter()
+        tmp = ruta.with_name(f".{ruta.name}")
+        if p.anim:
+            codificar(fotogramas_animados(p.anim, p.anim_f, p.frames, cfg), cfg, tmp)
+            return _cerrar_clip(p, tmp, ruta, t0)
         img = cargar_imagen(carpeta / p.imagen, cfg.ancho, cfg.alto)
         mapa = cargar_mapa(carpeta / p.mapa, cfg.ancho, cfg.alto, par) if p.mapa else None
         if p.mapa and mapa is None and log:
             log.info("montaje: %s casi uniforme, escena %d sin parallax", p.mapa, p.escena + 1)
         if mapa is not None:
             img = retocar(img, mapa, par)
-        tmp = ruta.with_name(f".{ruta.name}")
         escribir_clip(p, cfg, par, img, mapa, tmp)
-        if (n := contar_fotogramas(tmp)) != p.frames:
-            raise ProviderError(
-                f"El clip de la escena {p.escena + 1} tiene {n} fotogramas y no {p.frames}"
-            )
-        tmp.replace(ruta)
-        return time.perf_counter() - t0
+        return _cerrar_clip(p, tmp, ruta, t0)
 
     t0 = time.perf_counter()
     hilos = max(1, min(len(pendientes), (os.cpu_count() or 2) // 2))
@@ -452,7 +532,7 @@ def montar(
 
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 7
+    version = 8
     entradas = (
         "guion.json",
         "voz.mp3",
@@ -483,17 +563,32 @@ class PasoMontaje(Paso):
         }
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
-        return {**ctx.cfg.montaje.model_dump(), "parallax": ctx.cfg.parallax.model_dump()}
+        return {
+            **ctx.cfg.montaje.model_dump(),
+            "parallax": ctx.cfg.parallax.model_dump(),
+            "carteles": ctx.cfg.carteles.model_dump(),
+        }
 
     def run(self, ctx: Contexto) -> Coste:
         receta = receta_de(ctx)
         ctx.log.info(
-            "montaje: %d planos, %d golpes de zoom, %d sonidos, musica: %s",
+            "montaje: %d planos, %d golpes de zoom, %d sonidos, %d carteles, musica: %s",
             len(receta.planos),
             len(receta.golpes),
             len(receta.sfx),
+            len(receta.carteles),
             Path(receta.musica).name if receta.musica else "no",
         )
+        if receta.carteles:  # los subtitulos se rehacen con los carteles (y se apartan de ellos)
+            pals = [Palabra(**x) for x in json.loads(ctx.ruta("palabras.json").read_bytes())]
+            receta.ass = ".final.ass"
+            escribir_atomico(
+                ctx.ruta(receta.ass),
+                generar_ass(
+                    pals, ctx.cfg.subtitulos, ctx.cfg.montaje, titular=ctx.guion().titular,
+                    total=receta.total, carteles=receta.carteles, ccfg=ctx.cfg.carteles,
+                ),
+            )  # fmt: skip
         tmp = ".reel.tmp.mp4"
         montar(ctx.carpeta, ctx.cfg.montaje, ctx.cfg.parallax, receta, tmp, ctx.log)
         ctx.ruta(tmp).replace(ctx.ruta("reel.mp4"))
@@ -505,9 +600,14 @@ def receta_de(ctx: Contexto) -> Receta:
     c = ctx.cfg.montaje
     guion = ctx.guion()
     pals = [Palabra(**p) for p in json.loads(ctx.ruta("palabras.json").read_text(encoding="utf-8"))]
+    sb = leer_storyboard(ctx)
+    plan = sb.escenas if sb and len(sb.escenas) == len(guion.escenas) else None
     imagenes: list[str] = []
     for i in range(1, len(guion.escenas) + 1):
         f: list[Path] = ficheros(ctx.carpeta, f"img_{i:02d}.*")
+        if plan and plan[i - 1].animacion:
+            imagenes.append("")
+            continue
         if not f:
             raise ProviderError(
                 f"Falta la imagen de la escena {i}: reintenta con reel rehacer imagen:{i}"
@@ -518,16 +618,16 @@ def receta_de(ctx: Contexto) -> Receta:
     edicion = Edicion.model_validate_json(ctx.ruta("edicion.json").read_text(encoding="utf-8"))
     mapas: list[str | None] = [None] * len(imagenes)
     if c.movimiento == "parallax":
-        sb = leer_storyboard(ctx)
         sin = (  # el storyboard dice en que escenas funciona el parallax
-            {i for i, p in enumerate(sb.escenas, 1) if not p.parallax}
-            if sb and len(sb.escenas) == len(imagenes)
-            else set()
+            {i for i, p in enumerate(plan, 1) if not p.parallax} if plan else set()
         )
         mapas = [
             m if i not in sin and ctx.ruta(m := ruta_mapa(i)).exists() else None
             for i in range(1, len(imagenes) + 1)
         ]
     return construir_receta(
-        c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res, mapas
-    )
+        c, guion.escenas, edicion, pals, imagenes, total, semilla_de(ctx), res, mapas,
+        anims=[p.animacion for p in plan] if plan else None,
+        carteles=[p.carteles for p in plan] if plan else None,
+        cartel_s=ctx.cfg.carteles.duracion_s,
+    )  # fmt: skip

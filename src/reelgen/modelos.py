@@ -1,7 +1,7 @@
 """Modelos pydantic del dominio y validacion de las reglas del guion."""
 
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -128,6 +128,28 @@ class Escenario(BaseModel):
     descripcion: str = Field(min_length=10)  # en ingles
 
 
+class Cartel(BaseModel):
+    """Palabra o dato clave en pantalla ("30 PAGINAS"), cuando la voz dice `palabra`."""
+
+    texto: str = Field(min_length=1, max_length=22)
+    palabra: str = Field(min_length=1)  # UNA palabra que la frase de la escena dira literalmente
+
+
+PLANTILLAS = ("lista_escrita", "contador", "tachado")
+ANIMACIONES_MAX = 2  # por reel: son un recurso, no el reel
+
+
+class Animacion(BaseModel):
+    """Escena animada con codigo en vez de imagen. lista_escrita: `lineas` que se escriben en una
+    libreta; tachado: `lineas` que se van tachando; contador: de `desde` a `hasta` con `etiqueta`."""
+
+    plantilla: Literal["lista_escrita", "contador", "tachado"]
+    lineas: list[str] = []
+    desde: float = 0
+    hasta: float = 0
+    etiqueta: str = ""
+
+
 class PlanEscena(BaseModel):
     que_pasa: str = Field(min_length=1)
     que_se_ve: str = Field(min_length=1)  # en ingles
@@ -137,6 +159,13 @@ class PlanEscena(BaseModel):
     camara: Literal["push_in", "pull_out", "pan_lateral", "estatico"]
     motivo: str = Field(min_length=3)  # por que esa camara
     parallax: bool = False
+    animo: str = ""  # estado de animo de la escena (ilusion, culpa, alivio...); "" en los antiguos
+    carteles: list[Cartel] = []
+    animacion: Animacion | None = None
+
+    def model_post_init(self, _: Any) -> None:
+        if self.animacion:  # la dibuja el codigo: sin imagen, ni personaje, ni parallax
+            self.personaje, self.escenario, self.parallax = False, "", False
 
 
 class Storyboard(BaseModel):
@@ -149,11 +178,33 @@ class Storyboard(BaseModel):
     escenas: list[PlanEscena] = Field(min_length=1)
 
 
-def errores_de_storyboard(sb: Storyboard, r: "GuionCfg") -> list[str]:
+def errores_de_animacion(a: Animacion, i: int) -> list[str]:
+    if a.plantilla == "contador":
+        if a.hasta == a.desde:
+            return [f"la escena {i} tiene un contador sin recorrido: `desde` y `hasta` son iguales"]
+        return []
+    e = []
+    if not 2 <= len(a.lineas) <= 6:
+        e.append(f"la escena {i} ({a.plantilla}) tiene {len(a.lineas)} lineas, debe tener 2-6")
+    if any(not x.strip() or len(x) > 26 for x in a.lineas):
+        e.append(f"la escena {i} ({a.plantilla}): cada linea entre 1 y 26 caracteres")
+    return e
+
+
+def errores_de_storyboard(
+    sb: Storyboard, r: "GuionCfg", max_carteles: int = 4, wps: float | None = None
+) -> list[str]:
     e: list[str] = []
-    n = len(sb.escenas)
-    if not r.escenas_min <= n <= r.escenas_max:
-        e.append(f"tienes {n} escenas, debe haber entre {r.escenas_min} y {r.escenas_max}")
+    n, tope = len(sb.escenas), r.escenas_max_para(wps)
+    if not r.escenas_min <= n <= tope:
+        e.append(
+            f"tienes {n} escenas, debe haber entre {r.escenas_min} y {tope} (las frases del guion "
+            f"suman como mucho {r.limites_palabras(wps)[1]} palabras)"
+        )
+    if (c := sum(len(p.carteles) for p in sb.escenas)) > max_carteles:
+        e.append(f"tienes {c} carteles, el maximo por reel es {max_carteles}")
+    if (a := sum(1 for p in sb.escenas if p.animacion)) > ANIMACIONES_MAX:
+        e.append(f"tienes {a} animaciones, el maximo por reel es {ANIMACIONES_MAX}")
     ids = {x.id for x in sb.escenarios}
     for i, p in enumerate(sb.escenas, 1):
         if p.escenario and p.escenario not in ids:
@@ -168,16 +219,26 @@ def errores_de_storyboard(sb: Storyboard, r: "GuionCfg") -> list[str]:
             e.append(
                 f"la escena {i} es estatica: el parallax solo se ve con la camara en movimiento"
             )
+        if not p.animo.strip():
+            e.append(f"la escena {i} no tiene `animo` (el estado de animo que transmite)")
+        if len(p.carteles) > 2:
+            e.append(f"la escena {i} tiene {len(p.carteles)} carteles, como mucho 2")
+        if any(len(c.palabra.split()) != 1 for c in p.carteles):
+            e.append(f"la escena {i}: la `palabra` de cada cartel es UNA palabra de la narracion")
+        if p.animacion:
+            e += errores_de_animacion(p.animacion, i)
     return e
 
 
 def errores_de_guion(
-    g: Guion, r: "GuionCfg", wps: float | None = None, n_escenas: int | None = None
+    g: Guion, r: "GuionCfg", wps: float | None = None, sb: Storyboard | None = None
 ) -> list[str]:
     """Reglas del guion. Los mensajes se devuelven tal cual al LLM en los reintentos.
 
-    `n_escenas`: las que fija el storyboard (en vez del rango de la config)."""
+    `sb`: el storyboard fija el numero de escenas (en vez del rango de la config) y las palabras
+    de sus carteles, que la frase de su escena debe decir."""
     e: list[str] = []
+    n_escenas = len(sb.escenas) if sb else None
     lo, hi = r.limites_palabras(wps)
     total = palabras(g.texto)
     if not lo <= total <= hi:
@@ -226,4 +287,11 @@ def errores_de_guion(
                 e.append(
                     f"el enfasis '{p}' de la escena {i + 1} debe ser UNA palabra que aparezca literalmente en su texto"
                 )
+        if sb and len(sb.escenas) == n:
+            for c in sb.escenas[i].carteles:
+                if token(c.palabra) not in en_texto:
+                    e.append(
+                        f"la escena {i + 1} tiene el cartel {c.texto!r}: su frase debe decir "
+                        f"literalmente la palabra '{c.palabra}'"
+                    )
     return e

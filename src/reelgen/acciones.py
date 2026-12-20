@@ -127,9 +127,13 @@ def mostrar_storyboard(sb: Storyboard) -> None:
     for e in sb.escenarios:
         consola.print(f"[bold]Escenario {e.id}:[/bold] {e.descripcion}")
     for i, x in enumerate(sb.escenas, 1):
-        capas = " · parallax" if x.parallax else ""
+        extra = " · parallax" if x.parallax else ""
+        extra += "" if x.personaje or x.animacion else " · sin personaje"
+        extra += "".join(f" · cartel {c.texto!r}" for c in x.carteles)
+        extra += f" · animacion {x.animacion.plantilla}" if x.animacion else ""
+        animo = f"[italic]{x.animo}[/italic] · " if x.animo else ""
         consola.print(
-            f"{i:2d}. {x.plano} · {x.camara}{capas} · {x.que_pasa} [dim]({x.motivo})[/dim]"
+            f"{i:2d}. {animo}{x.plano} · {x.camara}{extra} · {x.que_pasa} [dim]({x.motivo})[/dim]"
         )
 
 

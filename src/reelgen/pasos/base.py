@@ -34,10 +34,13 @@ class Contexto:
     def proveedor(self, capacidad: str, nombre: str, cfg: Config | None = None) -> Any:
         """Resuelve (y cachea) el proveedor de una capacidad a partir de la config.
 
-        `cfg` permite a un paso darle otra config (el editor usa su propio modelo de LLM).
+        `cfg` permite a un paso darle otra config (el editor o una etapa del guion usan su propio
+        modelo de LLM): la cache distingue por modelo.
         """
         with self.lock:
-            clave = (capacidad, nombre if cfg is None else nombre + "/propia")
+            clave = (capacidad, nombre)
+            if cfg is not None:
+                clave = (capacidad, f"{nombre}/{cfg.guion.modelo}/{cfg.guion.modelo_openrouter}")
             if clave not in self._proveedores:
                 self._proveedores[clave] = crear(
                     capacidad, nombre, cfg=cfg or self.cfg, secretos=self.secretos, http=self.http
