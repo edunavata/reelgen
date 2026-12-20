@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+from ...config import Config
 from ...costes import Coste
 from ..base import Completado
 
@@ -21,20 +22,34 @@ FRASES = [
 class FakeLLM:
     nombre = "fake"
 
-    def __init__(self, **_: object) -> None:
-        pass
+    def __init__(self, *, cfg: Config | None = None, **_: object) -> None:
+        self.procedural = cfg is not None and cfg.guion.visual != "clasico"
 
     def completar(self, sistema: str, usuario: str, imagen: Path | None = None) -> Completado:
         if imagen is not None:  # revision de la hoja de imagenes: todo bien
             return Completado(texto=json.dumps({"rehacer": []}), coste=Coste())
+        frases = []
+        for texto, imagen_plano, personaje, lugar, animacion in FRASES:
+            frase: dict[str, object] = {
+                "texto": texto,
+                "imagen": imagen_plano,
+                "personaje": personaje,
+                "lugar": lugar,
+                "animacion": animacion,
+            }
+            if self.procedural:
+                frase.update(imagen="", personaje=False, animacion=None, visual={
+                    "estrategia": "procedural_2d",
+                    "capas": [{"grafico": {"tipo": "tipografia", "lineas": [texto.split()[0]]}}],
+                })  # fmt: skip
+            frases.append(frase)
         guion = {
             "titulo": usuario.strip()[:60] or "Guion de prueba",
             "titular": "TRES CORAZONES",
-            "personaje": "a common octopus with reddish-brown mottled skin and large golden eyes",
-            "frases": [
-                {"texto": t, "imagen": i, "personaje": p, "lugar": lu, "animacion": a}
-                for t, i, p, lu, a in FRASES
-            ],
+            "personaje": None
+            if self.procedural
+            else "a common octopus with reddish-brown mottled skin and large golden eyes",
+            "frases": frases,
             "clave": ["corazones"],
             "musica": "curioso",
             "descripcion": "Guion de prueba (dry-run).",

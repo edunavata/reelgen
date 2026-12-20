@@ -2,12 +2,14 @@
 (anim_NN.mp4, la imagen es el primer fotograma). Las demas las mueve el montaje."""
 
 import math
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, Literal
 
 from ..artefactos import ficheros, hash_artefacto, sha_json
 from ..costes import Coste
-from ..errores import ProviderError
+from ..direccion import exigir_direccion, presupuesto_imagenes
+from ..errores import ConfigError, ProviderError
 from ..modelos import Guion
 from ..providers.base import VideoProvider
 from .base import Contexto, Paso
@@ -44,7 +46,7 @@ class PasoAnimacion(Paso):
         tramos = cortes([f.texto for f in g.frases], leer_palabras(ctx), ctx.cfg.montaje.cola_s)
         a, out = ctx.cfg.animacion, {}
         for i, (f, (d, h)) in enumerate(zip(g.frases, tramos, strict=True), 1):
-            if f.animacion:
+            if f.requiere_animacion:
                 img = hash_artefacto(ctx.carpeta, f"img_{i:02d}.*")
                 out[f"{i:02d}"] = (
                     sha_json([img, f.animacion, a.modelo, a.resolucion]),
@@ -66,8 +68,15 @@ class PasoAnimacion(Paso):
     def salida_valida(self, ctx: Contexto) -> bool:
         return all(self._vale(ctx, k, h, s) for k, (h, s) in self.pedidos(ctx).items())
 
+    def escenas_reutilizadas(self, ctx: Contexto) -> Iterable[tuple[int, Literal["cache"]]]:
+        return ((int(clave), "cache") for clave in self.pedidos(ctx))
+
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
-        if ctx.cfg.animacion.proveedor == "fake" or not ctx.cfg.animacion.activa:
+        if (
+            ctx.cfg.animacion.proveedor == "fake"
+            or not ctx.cfg.animacion.activa
+            or ctx.cfg.guion.visual == "local"
+        ):
             return 0.0
         if incierto or not ctx.ruta("palabras.json").exists():
             return 3 * 4 * ctx.cfg.precios.video_usd_por_s
@@ -76,27 +85,39 @@ class PasoAnimacion(Paso):
 
     def run(self, ctx: Contexto) -> Coste:
         pedidos = self.pedidos(ctx)
-        for sobra in ficheros(ctx.carpeta, "anim_*"):  # frases que ya no se animan
-            if sobra.stem.split("_")[1] not in pedidos:
+        g = ctx.guion()
+        escenas_declarativas = {f"{i:02d}" for i, frase in enumerate(g.frases, 1) if frase.visual}
+        for sobra in ficheros(ctx.carpeta, "anim_*"):  # clips antiguos de frases clásicas
+            clave = sobra.stem.split("_")[1]
+            if clave not in pedidos and clave not in escenas_declarativas:
                 sobra.unlink()
-                ctx.meta.animaciones.pop(sobra.stem.split("_")[1], None)
+                ctx.meta.animaciones.pop(clave, None)
         if not pedidos:
             return Coste()
-        g = ctx.guion()
+        exigir_direccion(g, ctx.cfg, ctx.carpeta)
+        if ctx.cfg.guion.visual == "mixto" and ctx.cfg.animacion.proveedor != "fake":
+            video = sum(s for _, s in pedidos.values()) * ctx.cfg.precios.video_usd_por_s
+            if presupuesto_imagenes(g, ctx.cfg) + video > ctx.cfg.guion.presupuesto_visual_usd:
+                raise ConfigError("La duración medida de los clips supera el presupuesto visual")
         prov: VideoProvider = ctx.proveedor("video", ctx.cfg.animacion.proveedor)
 
         def una(clave: str) -> float:
             h, seg = pedidos[clave]
             if self._vale(ctx, clave, h, seg):
                 ctx.log.info("animacion %s: saltada (clip valido)", clave)
+                ctx.reuso(self.nombre, escena=int(clave))
                 return 0.0
             i = int(clave)
             img = ficheros(ctx.carpeta, f"img_{clave}.*")[0]
             ctx.log.info("animacion %s: %d s, %s", clave, seg, g.frases[i - 1].animacion)
             try:
-                c = prov.animar(
-                    img, str(g.frases[i - 1].animacion), seg, ctx.ruta(f"anim_{clave}.mp4")
-                )
+                c = ctx.llamada(
+                    self.nombre, prov.nombre,
+                    lambda: prov.animar(
+                        img, str(g.frases[i - 1].animacion), seg, ctx.ruta(f"anim_{clave}.mp4")
+                    ),
+                    modelo=ctx.cfg.animacion.modelo, escena=i,
+                )  # fmt: skip
             except ProviderError as e:
                 raise ProviderError(f"Animacion de la frase {i}: {e}. Los clips hechos se "
                                     "conservan: vuelve a lanzar para reanudar") from e  # fmt: skip
@@ -105,5 +126,6 @@ class PasoAnimacion(Paso):
                 ctx.guardar_meta()
             return c.usd
 
-        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="anim") as ex:
+        # en serie: OpenRouter reserva el coste maximo de cada video en curso y con poco saldo da 402
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="anim") as ex:
             return Coste(usd=sum(ex.map(una, sorted(pedidos))))

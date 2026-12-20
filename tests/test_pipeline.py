@@ -9,7 +9,7 @@ import pytest
 from reelgen import pipeline
 from reelgen.artefactos import escribir_atomico, hash_artefacto
 from reelgen.config import Secretos, cargar
-from reelgen.costes import Coste
+from reelgen.costes import EVENTOS, Coste, leer_eventos
 from reelgen.errores import ConfigError, ProviderError
 from reelgen.pasos.base import Contexto, Paso
 
@@ -151,6 +151,7 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
         "guion", "personaje", "voz", "subtitulos", "imagenes", "animacion", "montaje",
     }  # fmt: skip
     assert meta["prompt_guion"]
+    eventos_iniciales = len(list(leer_eventos(carpeta / EVENTOS)))
 
     # editar la imagen de la frase 6 (animada) la regenera, rehace su clip y remonta
     g = json.loads((carpeta / "guion.json").read_text())
@@ -167,6 +168,15 @@ def test_dry_run_de_punta_a_punta(tmp_path: Path) -> None:
         "personaje": "saltado", "guion": "saltado", "voz": "saltado", "subtitulos": "saltado",
         "imagenes": "hecho", "animacion": "hecho", "montaje": "hecho",
     }  # fmt: skip
+    eventos = list(leer_eventos(carpeta / EVENTOS))[eventos_iniciales:]
+    for etapa, reusadas in (
+        ("imagenes", {1, 2, 3, 4, 5, 7}),
+        ("animacion", {2}),
+    ):
+        assert [
+            e.escena for e in eventos if e.etapa == etapa and e.tipo == "proveedor" and e.escena
+        ] == [6]
+        assert {e.escena for e in eventos if e.etapa == etapa and e.estado == "cache"} == reusadas
 
 
 def test_hasta_ejecuta_solo_lo_necesario(ctx: Contexto) -> None:

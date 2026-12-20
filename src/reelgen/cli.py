@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, ParamSpec, TypeVar
+from typing import Annotated, Any, Literal, ParamSpec, TypeVar
 
 import typer
 from rich.console import Console
@@ -15,10 +15,11 @@ from typer.core import TyperGroup
 
 from . import acciones, piezas, pipeline, videos
 from .config import cargar, cargar_secretos
-from .costes import formatear
+from .costes import EVENTOS, Resumen, formatear, leer_eventos
+from .direccion import copiar_recursos
 from .errores import ConfigError, ReelgenError
 from .ffmpeg import duracion
-from .modelos import Guion
+from .modelos import Guion, Meta
 from .pasos.montaje import musica
 
 CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "imagenes", "animacion")
@@ -92,7 +93,9 @@ Video = Annotated[
 ]
 
 
-def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str, Any]:
+def _overrides(
+    formato: str | None, llm: str | None, dry_run: bool, visual: str | None = None
+) -> dict[str, Any]:
     o: dict[str, Any] = {}
     if formato:
         o["formato"] = formato
@@ -101,6 +104,8 @@ def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str,
             o[seccion] = {"proveedor": "fake"}
     elif llm:
         o.setdefault("guion", {})["proveedor"] = llm
+    if visual:
+        o.setdefault("guion", {})["visual"] = visual
     return o
 
 
@@ -126,6 +131,19 @@ def generar(
         str | None, typer.Option(help="Guion y revisión de imágenes con claude, codex u openrouter")
     ] = None,
     dry_run: DryRun = False,
+    visual: Annotated[
+        Literal["clasico", "local", "mixto"] | None,
+        typer.Option(help="Dirección visual: clásica, procedural local o con presupuesto mixto"),
+    ] = None,
+    recursos: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            readable=True,
+            help="Carpeta de imágenes y vídeos locales para el guion",
+        ),
+    ] = None,
     hasta: Annotated[
         str | None,
         typer.Option(
@@ -140,12 +158,14 @@ def generar(
     debug: Debug = False,
 ) -> None:
     """Crea un video a partir de una idea."""
-    cli = _overrides(formato, llm, dry_run)
+    cli = _overrides(formato, llm, dry_run, visual)
     if hasta:
         pipeline.hasta_paso(pipeline.PASOS, hasta)  # valida el nombre antes de crear carpeta
     if revisar and not acciones.es_tty():
         raise ConfigError("--revisar necesita una terminal para abrir el editor")
     carpeta = pipeline.nueva_carpeta(idea, cli)
+    if recursos is not None:
+        copiar_recursos(recursos, carpeta)
     res = cargar(cli=cli, carpeta_video=carpeta)
     ctx = pipeline.contexto(
         carpeta, res.cfg, cargar_secretos(), interactivo=acciones.es_tty(), verboso=verboso
@@ -189,6 +209,98 @@ def estado(video: Video = None, debug: Debug = False) -> None:
         fila(p.pieza, p.origen, p.pendiente, p.motivo)
     consola.print(t)
     consola.print(f"Coste estimado de lo pendiente: {formatear(plan.coste_usd)}")
+
+
+@app.command()
+@comando
+def costes(video: Video = None, debug: Debug = False) -> None:
+    """Consulta el consumo registrado por vídeo, etapa y escena."""
+    carpeta = videos.resolver(video)
+    eventos = list(leer_eventos(carpeta / EVENTOS))
+    consola.print(carpeta.name, markup=False)
+    if not eventos:
+        ruta = carpeta / "meta.json"
+        if not ruta.exists():
+            consola.print("Aún no hay costes registrados.")
+            return
+        meta = Meta.leer(carpeta)
+        consola.print(
+            f"Saldo histórico sin desglose real/estimado: {formatear(meta.coste_total_usd)}"
+        )
+        tabla = Table("Etapa", "Último coste", "Tiempo", "Proveedor")
+        for etapa, paso in meta.pasos.items():
+            tabla.add_row(
+                etapa, formatear(paso.coste_usd), f"{paso.duracion_s:.2f} s", paso.proveedor
+            )
+        if meta.pasos:
+            consola.print(tabla)
+        return
+
+    total = Resumen()
+    etapas: dict[str, Resumen] = {}
+    escenas: dict[int, Resumen] = {}
+    usos: dict[tuple[str, str, str], list[int | None]] = {}
+    for evento in eventos:
+        total.sumar(evento, medir_tiempo=evento.tipo == "ejecucion")
+        if evento.tipo == "ejecucion":
+            continue
+        # La duración de cada etapa ya incluye sus llamadas y las escenas ejecutadas en paralelo.
+        medir_tiempo = evento.tipo != "proveedor" and evento.escena is None
+        etapas.setdefault(evento.etapa, Resumen()).sumar(evento, medir_tiempo=medir_tiempo)
+        if evento.escena is not None:
+            escenas.setdefault(evento.escena, Resumen()).sumar(evento)
+        for consumo in evento.consumos:
+            if evento.proveedor is None or evento.modalidad is None:
+                continue
+            clave = (evento.proveedor, consumo.modelo or evento.modelo or "—", evento.modalidad)
+            suma = usos.setdefault(clave, [None] * 4)
+            tokens = consumo.tokens
+            if tokens:
+                for i, n in enumerate(
+                    (tokens.entrada, tokens.salida, tokens.total, tokens.cache_entrada)
+                ):
+                    if n is not None:
+                        suma[i] = (suma[i] or 0) + n
+        if (
+            evento.tipo == "proveedor"
+            and not evento.consumos
+            and evento.proveedor
+            and evento.modalidad
+        ):
+            usos.setdefault((evento.proveedor, evento.modelo or "—", evento.modalidad), [None] * 4)
+
+    def usd(valor: float, faltan: int) -> str:
+        if faltan:
+            return f"{valor:.4f} + ?" if valor else "?"
+        return f"{valor:.4f}"
+
+    tabla = Table("Ámbito", "API real USD", "API est. USD", "Tiempo s", "Reintentos", "Caché")
+    for nombre, datos in [
+        ("Vídeo", total),
+        *sorted(etapas.items()),
+        *((f"Escena {i:02d}", datos) for i, datos in sorted(escenas.items())),
+    ]:
+        tabla.add_row(
+            nombre, usd(datos.real_usd, datos.sin_real),
+            usd(datos.estimado_usd, datos.sin_estimado), f"{datos.duracion_s:.2f}",
+            str(datos.reintentos), str(datos.cache),
+        )  # fmt: skip
+    consola.print(tabla)
+    if total.sin_real or total.sin_estimado:
+        consola.print("? indica importes sin datos.")
+    if saldo := eventos[0].saldo_anterior_usd:
+        consola.print(f"Saldo histórico sin desglose real/estimado: {formatear(saldo)}")
+    if usos:
+        proveedores = Table("Proveedor", "Modelo", "Modalidad", "Tokens ent./sal./total/caché")
+        for (proveedor, modelo, modo), cifras in sorted(usos.items()):
+            proveedores.add_row(
+                proveedor, modelo, modo, " / ".join("—" if n is None else str(n) for n in cifras)
+            )
+        consola.print(proveedores)
+    if total.tarifa_suscripcion_usd:
+        consola.print(
+            f"Equivalente de tarifa de suscripción: {formatear(total.tarifa_suscripcion_usd)}"
+        )
 
 
 def _fila_lista(carpeta: Path) -> tuple[str, str, str, str, str]:
@@ -330,7 +442,7 @@ def rehacer(
         list[str] | None,
         typer.Argument(
             metavar="[VIDEO] PIEZA",
-            help="guion | personaje | voz | imagen:N | imagenes | animacion | subtitulos | montaje",
+            help="guion | personaje | voz | imagen:N | escena:N | imagenes | animacion | subtitulos | montaje",
         ),
     ] = None,
     si: Si = False,

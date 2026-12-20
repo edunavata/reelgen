@@ -9,7 +9,7 @@ import httpx
 
 from ...artefactos import escribir_atomico
 from ...config import Config, Secretos, VozCfg
-from ...costes import Coste
+from ...costes import Coste, anotar_consumo
 from ...errores import ConfigError, ProviderError
 from ...http import Http
 from ...modelos import Palabra
@@ -77,6 +77,10 @@ class ElevenLabs:
                     "voz en [voz] voice_id o mejora el plan"
                 ) from e
             raise
+        usd = len(texto) / 1000 * self.cfg.precios.tts_usd_por_1k_caracteres
+        coste = anotar_consumo(
+            Coste.api(self.cfg.voz.modelo, usd, detalle=f"{len(texto)} caracteres")
+        )
         try:
             datos = r.json()
             audio = base64.b64decode(datos["audio_base64"], validate=True)
@@ -86,8 +90,7 @@ class ElevenLabs:
         if not audio:
             raise ProviderError("ElevenLabs devolvio un audio vacio")
         escribir_atomico(destino, audio)
-        usd = len(texto) / 1000 * self.cfg.precios.tts_usd_por_1k_caracteres
-        return Sintesis(coste=Coste(usd=usd, detalle=f"{len(texto)} caracteres"), palabras=palabras)
+        return Sintesis(coste=coste, palabras=palabras)
 
     def _pedir(self, clave: str, texto: str) -> httpx.Response:
         return self.http.post(

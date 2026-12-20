@@ -44,7 +44,9 @@ class PasoSubtitulos(Paso):
             al: Alineador = ctx.proveedor("align", ctx.cfg.subtitulos.proveedor)
             ctx.log.info("subtitulos: alineando la voz con %s", al.nombre)
             try:
-                res = al.alinear(ctx.ruta("voz.mp3"), texto)
+                res = ctx.llamada(
+                    self.nombre, al.nombre, lambda: al.alinear(ctx.ruta("voz.mp3"), texto)
+                )
             except SinPermisoForcedAlignment:
                 # solo cae a local si falta este permiso; otros errores siguen parando
                 ctx.log.warning(
@@ -52,7 +54,9 @@ class PasoSubtitulos(Paso):
                     'uso "proporcional" (local, aproximado)'
                 )
                 al = ctx.proveedor("align", "proporcional")
-                res = al.alinear(ctx.ruta("voz.mp3"), texto)
+                res = ctx.llamada(
+                    self.nombre, al.nombre, lambda: al.alinear(ctx.ruta("voz.mp3"), texto)
+                )
             palabras, coste = res.palabras, res.coste
             if not palabras:
                 raise ProviderError("el alineador no devolvio ninguna palabra")
@@ -62,6 +66,8 @@ class PasoSubtitulos(Paso):
                 palabras = [
                     Palabra(w=w, ini=p.ini, fin=p.fin) for w, p in zip(ws, palabras, strict=True)
                 ]
+        else:
+            ctx.reuso(self.nombre)
         escribir_atomico(ctx.ruta("palabras.json"),
                          json.dumps([p.model_dump() for p in palabras], ensure_ascii=False))  # fmt: skip
         ctx.log.info("subtitulos: %d palabras", len(palabras))

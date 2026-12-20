@@ -1,0 +1,215 @@
+"""Contrato declarativo compartido entre el guion y el catálogo de Remotion."""
+
+from pathlib import Path, PurePosixPath
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .errores import ConfigError
+
+Estrategia = Literal["estatica", "camara", "video", "procedural_2d", "procedural_3d", "hibrida"]
+Paleta = Literal["crema", "tinta", "tomate", "lima"]
+Corto = Annotated[str, Field(min_length=1, max_length=42)]
+Items = Annotated[list[Corto], Field(min_length=1, max_length=5)]
+Dias = Annotated[
+    list[Annotated[str, Field(min_length=1, max_length=5)]], Field(min_length=1, max_length=8)
+]
+Fraccion = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+
+
+class Declarativo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Tipografia(Declarativo):
+    tipo: Literal["tipografia"]
+    lineas: Annotated[list[Corto], Field(min_length=1, max_length=3)]
+    etiqueta: Corto | None = None
+    estilo: Literal["bloque", "impacto"] = "bloque"
+
+
+class Contador(Declarativo):
+    tipo: Literal["contador"]
+    valor: int = Field(ge=-99999, le=99999)
+    etiqueta: Corto
+    unidad: Annotated[str, Field(max_length=8)] | None = None
+
+
+class Dato(Declarativo):
+    etiqueta: Corto
+    valor: int = Field(ge=0, le=99999)
+
+
+class Barras(Declarativo):
+    tipo: Literal["barras"]
+    datos: Annotated[list[Dato], Field(min_length=1, max_length=5)]
+
+
+class Progreso(Declarativo):
+    tipo: Literal["progreso"]
+    valor: int = Field(ge=0, le=100)
+    etiqueta: Corto
+
+
+class Calendario(Declarativo):
+    tipo: Literal["calendario"]
+    dias: Dias
+    etiqueta: Corto
+
+
+class Lista(Declarativo):
+    tipo: Literal["lista"]
+    items: Items
+    etiqueta: Corto | None = None
+    marcadas: int | None = Field(default=None, ge=0, le=5)
+
+
+class Sello(Declarativo):
+    tipo: Literal["sello"]
+    texto: Annotated[str, Field(min_length=1, max_length=18)]
+
+
+class Recibo(Declarativo):
+    tipo: Literal["recibo"]
+    etiqueta: Corto
+    items: Items
+    total: Corto
+
+
+class TresD(Declarativo):
+    camara: Literal["orbita", "frontal", "detalle"] = "orbita"
+    particulas: int = Field(default=0, ge=0, le=120)
+
+
+class Calendario3D(TresD):
+    tipo: Literal["calendario3d"]
+    dias: Dias
+    etiqueta: Corto
+
+
+class Apilado3D(TresD):
+    tipo: Literal["apilado3d"]
+    cantidad: int = Field(ge=1, le=12)
+
+
+class Objeto3D(TresD):
+    tipo: Literal["objeto3d"]
+    objeto: Literal["pizza", "mancuerna", "croqueta"]
+
+
+class Particulas3D(TresD):
+    tipo: Literal["particulas3d"]
+    cantidad: int = Field(ge=1, le=120)
+
+
+Grafico = Annotated[
+    Tipografia | Contador | Barras | Progreso | Calendario | Lista | Sello | Recibo
+    | Calendario3D | Apilado3D | Objeto3D | Particulas3D,
+    Field(discriminator="tipo"),
+]  # fmt: skip
+
+
+class CapaVisual(Declarativo):
+    grafico: Grafico
+    posicion: Literal["arriba", "centro", "abajo", "fondo"] | None = None
+    desde: Fraccion = 0.0
+    hasta: Fraccion = 1.0
+
+    @model_validator(mode="after")
+    def comprobar_tramo(self) -> Self:
+        if self.desde >= self.hasta:
+            raise ValueError("el tramo de una capa debe tener desde < hasta")
+        if isinstance(self.grafico, TresD):
+            if self.posicion not in (None, "fondo"):
+                raise ValueError("usa la posición fondo para el escenario 3D")
+            self.posicion = "fondo"
+        elif self.posicion == "fondo":
+            raise ValueError("la posición fondo está reservada a modelos 3D")
+        return self
+
+
+class RecursoVisual(Declarativo):
+    tipo: Literal["imagen", "video"]
+    archivo: str = Field(min_length=1, max_length=180)
+
+    @model_validator(mode="after")
+    def comprobar_ruta(self) -> Self:
+        ruta = PurePosixPath(self.archivo)
+        extensiones = (
+            (".png", ".jpg", ".jpeg", ".webp") if self.tipo == "imagen" else (".mp4", ".webm")
+        )
+        if (
+            ruta.is_absolute()
+            or ruta.suffix.lower() not in extensiones
+            or ".." in ruta.parts
+            or "\\" in self.archivo
+            or ":" in self.archivo
+            or any(p.startswith(".") for p in ruta.parts)
+        ):
+            raise ValueError("el recurso debe ser una imagen o vídeo local dentro de la carpeta")
+        return self
+
+    def resolver(self, carpeta: Path) -> Path:
+        ruta = carpeta / self.archivo
+        if not ruta.resolve().is_relative_to(carpeta.resolve()) or not ruta.is_file():
+            raise ConfigError(f"Recurso visual no disponible dentro del vídeo: {self.archivo}")
+        return ruta
+
+
+class Visual(Declarativo):
+    estrategia: Estrategia
+    capas: list[CapaVisual] = Field(default_factory=list, max_length=6)
+    paleta: Paleta = "crema"
+    transicion: Literal["barrido", "destello"] | None = None
+    medio: RecursoVisual | None = None
+    inserto: RecursoVisual | None = None
+
+    @model_validator(mode="after")
+    def comprobar_estrategia(self) -> Self:
+        modo = self.estrategia
+        es_procedural = modo in ("procedural_2d", "procedural_3d")
+        if es_procedural and self.medio:
+            raise ValueError("usa hibrida para superponer gráficos a un recurso")
+        if modo in ("estatica", "camara") and self.medio and self.medio.tipo != "imagen":
+            raise ValueError("estatica y camara requieren una imagen")
+        if modo == "video" and self.medio and self.medio.tipo != "video":
+            raise ValueError("video requiere un vídeo local o una acción generativa")
+        if self.inserto and modo != "hibrida":
+            raise ValueError("solo hibrida admite un segundo recurso")
+        if self.capas and not (es_procedural or modo == "hibrida"):
+            raise ValueError("usa hibrida para añadir capas a la imagen o al vídeo")
+        if (es_procedural or modo == "hibrida") and not self.capas:
+            raise ValueError("la estrategia necesita al menos una capa procedural")
+        graficos_3d = [c.grafico for c in self.capas if isinstance(c.grafico, TresD)]
+        if (modo == "procedural_2d" and graficos_3d) or (
+            modo == "procedural_3d" and not graficos_3d
+        ):
+            raise ValueError("las capas deben corresponder a la dimensión de la estrategia")
+        if len(graficos_3d) > 1:
+            raise ValueError("combina como máximo un escenario 3D con las capas 2D")
+        return self
+
+    @property
+    def requiere_imagen(self) -> bool:
+        return self.medio is None and self.estrategia in ("estatica", "camara", "video", "hibrida")
+
+    @property
+    def requiere_video(self) -> bool:
+        return self.medio is None and self.estrategia == "video"
+
+
+# Un cambio de contrato o de apariencia puede versionarse sin invalidar otros gráficos.
+COMPONENTES: dict[str, tuple[int, str]] = {
+    "tipografia": (1, "Tipo.tsx"),
+    "contador": (1, "Datos.tsx"),
+    "barras": (1, "Datos.tsx"),
+    "progreso": (1, "Datos.tsx"),
+    "calendario": (1, "Papel.tsx"),
+    "lista": (2, "Papel.tsx"),
+    "sello": (1, "Papel.tsx"),
+    "recibo": (1, "Papel.tsx"),
+    "calendario3d": (2, "tres/Modelos.tsx"),
+    "apilado3d": (2, "tres/Modelos.tsx"),
+    "objeto3d": (1, "tres/Modelos.tsx"),
+    "particulas3d": (1, "tres/Grafico3D.tsx"),
+}

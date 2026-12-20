@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from .costes import anotar_reintento
 from .errores import ProviderError
 
 log = logging.getLogger("reelgen.http")
@@ -68,6 +69,7 @@ class Http:
                     espera,
                 )
                 self._dormir(espera)
+                anotar_reintento()
         raise ProviderError(f"{metodo} {url} fallo tras {self.reintentos + 1} intentos ({ultimo})")
 
     def close(self) -> None:

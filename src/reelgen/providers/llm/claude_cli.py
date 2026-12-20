@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from ...config import Config
-from ...costes import Coste
+from ...costes import Coste, Tokens, anotar_consumo, importe
 from ...errores import ConfigError, ProviderError
 from ..base import Completado
 
@@ -63,10 +63,10 @@ class ClaudeCLI:
         if imagen is not None:  # stream-json: una linea por evento; el resultado es la ultima
             lineas = [x for x in salida.splitlines() if '"type":"result"' in x.replace(" ", "")]
             salida = lineas[-1] if lineas else salida
-        return self.parsear(r.returncode, salida, r.stderr)
+        return self.parsear(r.returncode, salida, r.stderr, modelo=self.modelo)
 
     @staticmethod
-    def parsear(codigo: int, salida: str, err: str = "") -> Completado:
+    def parsear(codigo: int, salida: str, err: str = "", *, modelo: str = "") -> Completado:
         try:
             datos = json.loads(salida)
         except json.JSONDecodeError:
@@ -74,6 +74,19 @@ class ClaudeCLI:
             raise ProviderError(
                 f"`claude -p` no devolvio JSON (codigo {codigo}): {detalle}"
             ) from None
+        lista = importe(datos.get("total_cost_usd"))
+        uso = datos.get("usage")
+        modelos = datos.get("modelUsage")
+        if isinstance(modelos, dict) and len(modelos) == 1:
+            modelo = next(iter(modelos))
+        coste = Coste(
+            real_usd=0.0, tarifa_suscripcion_usd=lista, modelo=modelo or None,
+            detalle=f"suscripcion (lista ~{lista or 0.0:.4f} USD)",
+            tokens=Tokens.desde(uso, "input_tokens", "output_tokens", uso.get("cache_read_input_tokens"))
+            if isinstance(uso, dict) else None,
+        )  # fmt: skip
+        if lista is not None or coste.tokens is not None:
+            anotar_consumo(coste)
         if codigo != 0 or datos.get("is_error"):
             motivo = str(datos.get("result") or err or datos.get("subtype", ""))[:400]
             if re.search(r"usage limit|rate.?limit|limit reached|quota|\b429\b", motivo, re.I):
@@ -85,8 +98,4 @@ class ClaudeCLI:
         texto = datos.get("result")
         if not isinstance(texto, str) or not texto.strip():
             raise ProviderError("`claude -p` devolvio un resultado vacio")
-        lista = float(datos.get("total_cost_usd") or 0.0)
-        # suscripcion: el coste real es 0; se anota el de lista solo como informacion
-        return Completado(
-            texto=texto, coste=Coste(usd=0.0, detalle=f"suscripcion (lista ~{lista:.4f} USD)")
-        )
+        return Completado(texto=texto, coste=coste)

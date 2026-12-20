@@ -1,9 +1,38 @@
 import { createTikTokStyleCaptions, type Caption, type TikTokPage } from "@remotion/captions";
 import { useEffect, useMemo, useState } from "react";
 import {
-  AbsoluteFill, Audio, Easing, Img, interpolate, OffthreadVideo, Sequence, spring, staticFile,
+  AbsoluteFill, Audio, Easing, Img, interpolate, Loop, OffthreadVideo, Sequence, spring, staticFile,
   useCurrentFrame, useDelayRender, useVideoConfig,
 } from "remotion";
+
+import { ComposicionGrafica, DibujarGrafico, type Capa, type Grafico } from "./visual/Grafica";
+import { Dibujar3D, type Grafico3D } from "./visual/tres/Grafico3D";
+import type { Paleta } from "./visual/timing";
+
+type Recurso = { tipo: "imagen" | "video"; archivo: string };
+type DetalleVisual = {
+  estrategia: "estatica" | "camara" | "video" | "procedural_2d" | "procedural_3d" | "hibrida";
+  capas: Capa<Grafico | Grafico3D>[];
+  paleta: Paleta;
+  transicion?: "barrido" | "destello";
+  inserto?: Recurso;
+};
+export type PlanoProps = {
+  img: string;
+  video: string | null;
+  desde: number;
+  hasta: number;
+  cerca: boolean;
+  visual?: DetalleVisual;
+  bucleVideo?: number;
+  compuesto?: boolean;
+  bucleInserto?: number;
+};
+
+function es3D(grafico: Grafico | Grafico3D): grafico is Grafico3D {
+  return grafico.tipo === "calendario3d" || grafico.tipo === "apilado3d"
+    || grafico.tipo === "objeto3d" || grafico.tipo === "particulas3d";
+}
 
 export type ReelProps = {
   fps: number;
@@ -14,7 +43,7 @@ export type ReelProps = {
   titular: string;
   titularY: number; // top del titular, fraccion del alto: la franja que no tapa caras
   // cerca: corte mas cerrado de la misma imagen (un plano fijo largo se parte en varios)
-  planos: { img: string; video: string | null; desde: number; hasta: number; cerca: boolean }[];
+  planos: PlanoProps[];
   frases: number[]; // palabras por frase: los subtitulos no cruzan de una frase a otra
   palabras: Caption[];
   golpes: number[]; // segundos con golpe de zoom y pop
@@ -63,6 +92,49 @@ const Plano: React.FC<{ img: string; video: string | null; n: number; i: number;
       )}
     </AbsoluteFill>
   );
+};
+
+const Clip: React.FC<{ archivo: string; bucle?: number }> = ({ archivo, bucle }) => {
+  const medio = <OffthreadVideo src={staticFile(archivo)} muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />;
+  return bucle ? <Loop durationInFrames={bucle}>{medio}</Loop> : medio;
+};
+
+export const PlanoVisual: React.FC<{ plano: PlanoProps; n: number; indice?: number }> = ({ plano, n, indice = 0 }) => {
+  const v = plano.visual;
+  if (plano.compuesto && plano.video) return <Clip archivo={plano.video} />;
+  if (!v) return <Plano img={plano.img} video={plano.video} n={n} i={indice} cerca={plano.cerca} />;
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      {plano.video ? <Clip archivo={plano.video} bucle={plano.bucleVideo} /> : plano.img && (
+        v.estrategia === "camara"
+          ? <Plano img={plano.img} video={null} n={n} i={indice} cerca={false} />
+          : <Img src={staticFile(plano.img)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      )}
+      {v.inserto && (
+        <div style={{
+          position: "absolute", top: "38%", right: "8%", width: "34%", height: "21%",
+          border: "5px solid #fff3da", borderRadius: 18, overflow: "hidden", boxShadow: "0 9px 22px #24162988",
+        }}>
+          {v.inserto.tipo === "video" ? <Clip archivo={v.inserto.archivo} bucle={plano.bucleInserto} />
+            : <Img src={staticFile(v.inserto.archivo)} style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+        </div>
+      )}
+      {(v.capas.length > 0 || v.transicion) && (
+        <ComposicionGrafica capas={v.capas} duracion={n} paleta={v.paleta}
+          fondo={!plano.img && !plano.video} transicion={v.transicion}
+          dibujar={(grafico, duracion, color, completo) => es3D(grafico)
+            ? <Dibujar3D grafico={grafico} duracion={duracion} color={color} completo={completo} />
+            : <DibujarGrafico grafico={grafico} duracion={duracion} color={color} />} />
+      )}
+    </AbsoluteFill>
+  );
+};
+
+export type EscenaProps = { plano: PlanoProps; fps: number; duracion: number };
+
+export const EscenaVisual: React.FC<EscenaProps> = ({ plano, duracion }) => {
+  useFuente();
+  return <PlanoVisual plano={plano} n={duracion} indice={0} />;
 };
 
 type Estilo = ReelProps["subtitulos"];
@@ -147,7 +219,7 @@ export const Reel: React.FC<ReelProps> = (p) => {
         {p.planos.map((pl, i) => {
           const desde = Math.round(pl.desde * fps);
           const n = Math.max(1, Math.round(pl.hasta * fps) - desde);
-          return <Sequence key={i} from={desde} durationInFrames={n}><Plano img={pl.img} video={pl.video} n={n} i={i} cerca={pl.cerca} /></Sequence>;
+          return <Sequence key={i} from={desde} durationInFrames={n}><PlanoVisual plano={pl} n={n} indice={i} /></Sequence>;
         })}
       </AbsoluteFill>
       {p.titular && <Sequence durationInFrames={55}><Titular texto={p.titular} y={p.titularY} /></Sequence>}

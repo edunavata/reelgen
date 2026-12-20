@@ -13,6 +13,7 @@ import tomli_w
 
 from .artefactos import escribir_atomico, sha_json
 from .config import Config, Secretos, cargar, raiz
+from .costes import EVENTOS, Evento, coste_historico
 from .errores import ConfigError
 from .http import Http
 from .log import configurar
@@ -67,6 +68,7 @@ def huella(paso: Paso, ctx: Contexto) -> str:
 
 
 def _ejecutar_uno(paso: Paso, ctx: Contexto) -> str:
+    t0 = time.perf_counter()
     origen = ctx.meta.origen.get(paso.pieza, "generado") if paso.pieza else "generado"
     if origen != "generado":  # manual/fijada: es una entrada, nunca se regenera ni se sobrescribe
         if not paso.salida_valida(ctx):
@@ -75,28 +77,63 @@ def _ejecutar_uno(paso: Paso, ctx: Contexto) -> str:
                 f"`reel soltar {paso.pieza}` para volver a generarla"
             )
         ctx.log.info("%s: %s, no se regenera", paso.nombre, origen)
+        ctx.reuso(paso.nombre, estado=origen, duracion_s=round(time.perf_counter() - t0, 6))
         return origen
     h = huella(paso, ctx)
     previo = ctx.meta.pasos.get(paso.nombre)
     if previo and previo.huella == h and paso.salida_valida(ctx):
         ctx.log.info("%s: saltado (huella igual)", paso.nombre)
+        _registrar_cache(paso, ctx, time.perf_counter() - t0)
         return "saltado"
     ctx.log.info("%s: ejecutando", paso.nombre)
     t0 = time.perf_counter()
-    coste = paso.run(ctx)
+    anterior = ctx.costes.de_paso(paso.nombre)
+    proveedor = paso.proveedor(ctx)
+    try:
+        coste = paso.run(ctx)
+    except BaseException as e:
+        regenerar = isinstance(e, GuionLargo)
+        ctx.registrar(Evento(
+            tipo="etapa", etapa=paso.nombre, estado="reintentar" if regenerar else "error",
+            proveedor=proveedor or None, duracion_s=round(time.perf_counter() - t0, 6),
+            reintentos=int(regenerar),
+        ))  # fmt: skip
+        if ctx.costes.de_paso(paso.nombre) != anterior:
+            ctx.guardar_meta()
+        raise
     dur = time.perf_counter() - t0
-    ctx.costes.anadir(paso.nombre, coste)
+    cobrado = ctx.costes.de_paso(paso.nombre) - anterior
+    ctx.registrar(Evento(
+        tipo="etapa", etapa=paso.nombre, duracion_s=round(dur, 6), proveedor=proveedor or None,
+        consumos=[coste] if not cobrado and coste.usd else [],
+    ))  # fmt: skip
     with ctx.lock:
         ctx.meta.pasos[paso.nombre] = PasoMeta(
             huella=h,
             version=paso.version,
             duracion_s=round(dur, 2),
-            coste_usd=round(coste.usd, 4),
-            proveedor=paso.proveedor(ctx),
+            coste_usd=round(cobrado or coste.usd, 4),
+            proveedor=proveedor,
         )
         ctx.guardar_meta()
     ctx.log.info("%s: hecho en %.1fs", paso.nombre, dur)
     return "hecho"
+
+
+def _registrar_cache(paso: Paso, ctx: Contexto, duracion_s: float = 0.0) -> None:
+    ctx.reuso(paso.nombre, duracion_s=round(duracion_s, 6))
+    for escena, estado in paso.escenas_reutilizadas(ctx):
+        ctx.reuso(paso.nombre, escena=escena, estado=estado)
+
+
+def registrar_al_dia(ctx: Contexto, pasos: list[Paso]) -> None:
+    """Registra el plan vacío que la CLI ya comprobó, sin ejecutar pasos."""
+    for paso in pasos:
+        origen = ctx.meta.origen.get(paso.pieza, "generado") if paso.pieza else "generado"
+        if origen == "generado":
+            _registrar_cache(paso, ctx)
+        else:
+            ctx.reuso(paso.nombre, estado=origen)
 
 
 def hasta_paso(pasos: list[Paso], destino: str) -> list[Paso]:
@@ -118,11 +155,20 @@ def ejecutar(
 ) -> dict[str, str]:
     """Ejecuta los pasos; si la voz supera `duracion_max_s` y `si_excede = "regenerar"`,
     rehace el guion una vez."""
+    inicio = time.perf_counter()
+    evento = Evento(tipo="ejecucion", etapa="pipeline")
     try:
-        return _ejecutar(ctx, pasos, hasta)
-    except GuionLargo as e:
-        ctx.log.warning("%s", e)
-        return _ejecutar(ctx, pasos, hasta)
+        try:
+            return _ejecutar(ctx, pasos, hasta)
+        except GuionLargo as e:
+            ctx.log.warning("%s", e)
+            return _ejecutar(ctx, pasos, hasta)
+    except BaseException:
+        evento.estado = "error"
+        raise
+    finally:
+        evento.duracion_s = round(time.perf_counter() - inicio, 6)
+        ctx.registrar(evento)
 
 
 def _ejecutar(
@@ -238,6 +284,8 @@ def _motivo_paso(ctx: Contexto, paso: Paso, pendiente_dep: str | None) -> str:
 def _plan_imagenes(
     ctx: Contexto, paso: PasoImagenes, plan: Plan, incierto: bool, pendiente_dep: str | None
 ) -> None:
+    if ctx.cfg.guion.visual == "local":
+        return
     if incierto or not ctx.ruta("guion.json").exists():
         for i in range(1, 9):  # aun sin guion: unas 8 frases
             o = ctx.meta.origen.get(f"imagen:{i}", "generado")
@@ -249,7 +297,9 @@ def _plan_imagenes(
                 plan.piezas.append(EstadoPieza(f"imagen:{i}", o, False))
         return
     guion = ctx.guion()
-    for i in range(1, len(guion.frases) + 1):
+    for i, frase in enumerate(guion.frases, 1):
+        if not frase.requiere_imagen:
+            continue
         pend, motivo = paso.estado_escena(ctx, guion, i)
         o = ctx.meta.origen.get(f"imagen:{i}", "generado")
         plan.piezas.append(EstadoPieza(f"imagen:{i}", o, pend, motivo))
@@ -282,8 +332,8 @@ def nueva_carpeta(idea: str, cli: dict[str, Any], base: Path | None = None) -> P
 def contexto(
     carpeta: Path, cfg: Config, secretos: Secretos, interactivo: bool, verboso: bool
 ) -> Contexto:
-    meta_ruta = carpeta / "meta.json"
-    meta = Meta.model_validate_json(meta_ruta.read_text()) if meta_ruta.exists() else Meta()
+    carpeta = carpeta.resolve()
+    meta = Meta.leer(carpeta)
     log = configurar(carpeta, verboso)
     return Contexto(
         cfg=cfg,
@@ -293,7 +343,7 @@ def contexto(
         meta=meta,
         http=Http(),
         interactivo=interactivo,
-        coste_previo=meta.coste_total_usd,
+        coste_previo=coste_historico(carpeta / EVENTOS, meta.coste_total_usd),
     )
 
 

@@ -1,0 +1,26 @@
+Dirección visual adicional. Mantén la narración y añade un objeto `visual` a cada frase. Para cada intervención identifica qué tiene que entender o sentir el espectador y en qué palabra debe ocurrir el efecto. Usa `desde` y `hasta` como fracciones de la duración de esa frase. El tercio inferior queda libre para subtítulos. Evita repetir el mismo gráfico para hechos distintos.
+
+Estrategias:
+- `estatica`: la composición fija importa. `camara`: un acercamiento aporta atención o tensión.
+- `video`: una acción visual compleja aporta algo irreemplazable. Si se genera, describe la acción en `animacion`; si es un vídeo local, informa `medio`.
+- `procedural_2d`: texto en movimiento, cantidades, datos, calendarios o documentos.
+- `procedural_3d`: volumen, caída, giro, contraste o metáfora espacial.
+- `hibrida`: combina un fondo (imagen generada o un `medio` local) y gráficos. Un `inserto` local opcional puede aportar un segundo medio.
+
+Un medio tiene la forma `{"tipo":"imagen","archivo":"recursos/foto.png"}` o tipo `video`. Usa exclusivamente las rutas de inventario proporcionadas. En escenas procedurales pon `imagen:""`, `personaje:false` y `animacion:null`. `paleta` acepta `crema`, `tinta`, `tomate`, `lima`. `transicion` opcional: `barrido` o `destello`; motívala con el ritmo.
+
+Capas disponibles. Cada una tiene `grafico`, `posicion` (arriba, centro, abajo o fondo para 3D), y opcionalmente `desde` y `hasta` de 0 a 1. Usa una escena 3D como máximo por frase. Los textos gráficos deben ser breves y complementarios a la voz.
+- `{"tipo":"tipografia","lineas":["Texto breve"],"etiqueta":"Opcional","estilo":"impacto"}`
+- `{"tipo":"contador","valor":7,"etiqueta":"Raciones","unidad":"uds"}`
+- `{"tipo":"barras","datos":[{"etiqueta":"Lunes","valor":4}]}`
+- `{"tipo":"progreso","valor":72,"etiqueta":"Avance"}`
+- `{"tipo":"calendario","dias":["01","08"],"etiqueta":"LUNES"}`
+- `{"tipo":"lista","items":["Primero","Después"],"etiqueta":"Plan","marcadas":1}`
+- `{"tipo":"sello","texto":"Aprobado"}`
+- `{"tipo":"recibo","etiqueta":"Pedido","items":["Pizza"],"total":"Confirmado"}`
+- `{"tipo":"calendario3d","dias":["01","08"],"etiqueta":"LUNES"}`
+- `{"tipo":"apilado3d","cantidad":7}` para táperes u objetos de forma similar.
+- `{"tipo":"objeto3d","objeto":"pizza"}` también admite `mancuerna` o `croqueta`.
+- `{"tipo":"particulas3d","cantidad":45}`. En cualquier gráfico 3D puedes indicar `camara` (orbita, frontal o detalle) y `particulas` (0 a 120).
+
+Ejemplo del objeto visual: `{"estrategia":"procedural_2d","paleta":"tinta","capas":[{"grafico":{"tipo":"contador","valor":7,"etiqueta":"Raciones"},"desde":0.2,"hasta":1}]}`.
