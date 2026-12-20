@@ -98,6 +98,8 @@ def prompt_escena(
         refs.append(
             "keep the setting identical to the reference scene (same place, same objects, same light)"
         )
+        if not plan.personaje:  # la referencia del lugar puede traer al protagonista
+            refs.append("no people or characters from the reference scene appear in this image")
     if refs:
         partes.append("Reference images: " + "; ".join(refs))
     partes += [sb.estilo, SIN_TEXTO]

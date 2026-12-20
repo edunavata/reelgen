@@ -152,7 +152,7 @@ class Animacion(BaseModel):
 
 class PlanEscena(BaseModel):
     que_pasa: str = Field(min_length=1)
-    que_se_ve: str = Field(min_length=1)  # en ingles
+    que_se_ve: str = ""  # en ingles; vacio solo en una escena animada (no lleva imagen)
     escenario: str = ""  # id de `escenarios`; "" si no es ninguno recurrente
     personaje: bool = False  # sale el protagonista
     plano: Literal["general", "medio", "primer_plano", "detalle"]
@@ -219,6 +219,8 @@ def errores_de_storyboard(
             e.append(
                 f"la escena {i} es estatica: el parallax solo se ve con la camara en movimiento"
             )
+        if not p.animacion and not p.que_se_ve.strip():
+            e.append(f"la escena {i} no tiene `que_se_ve` (lo que muestra su imagen)")
         if not p.animo.strip():
             e.append(f"la escena {i} no tiene `animo` (el estado de animo que transmite)")
         if len(p.carteles) > 2:

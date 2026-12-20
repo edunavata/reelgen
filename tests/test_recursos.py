@@ -291,3 +291,20 @@ def test_el_storyboard_no_pide_mas_escenas_de_las_que_caben_en_las_palabras() ->
     d["escenas"] = d["escenas"] + d["escenas"][:1]  # 11 escenas
     e = errores_de_storyboard(Storyboard.model_validate(d), g, wps=1.77)
     assert any("entre 9 y 9" in x and "53 palabras" in x for x in e)
+
+
+def test_escena_animada_sin_que_se_ve_y_las_demas_con_el() -> None:
+    animada = {"animacion": {"plantilla": "contador", "hasta": 30}, "que_se_ve": ""}
+    assert errores_de_storyboard(sb_con(e1=animada), GuionCfg()) == []
+    e = errores_de_storyboard(sb_con(e1={"que_se_ve": " "}), GuionCfg())
+    assert any("escena 2 no tiene `que_se_ve`" in x for x in e)
+
+
+def test_plano_sin_personaje_en_un_lugar_repetido_no_lo_hereda() -> None:
+    from reelgen.pasos.imagenes import prompt_escena
+
+    sb = sb_con()  # escena 9 (mar abierto, se repite) con personaje; la 4 abre el lugar sin el
+    sb.escenas[8].personaje = False
+    assert "no people or characters" in prompt_escena("x", sb, 9, False, True)
+    sb.escenas[8].personaje = True
+    assert "no people or characters" not in prompt_escena("x", sb, 9, True, True)
