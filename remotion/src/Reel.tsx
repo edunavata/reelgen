@@ -1,7 +1,7 @@
 import { createTikTokStyleCaptions, type Caption, type TikTokPage } from "@remotion/captions";
 import { useEffect, useMemo, useState } from "react";
 import {
-  AbsoluteFill, Audio, Easing, Img, interpolate, Sequence, spring, staticFile,
+  AbsoluteFill, Audio, Easing, Img, interpolate, OffthreadVideo, Sequence, spring, staticFile,
   useCurrentFrame, useDelayRender, useVideoConfig,
 } from "remotion";
 
@@ -11,7 +11,7 @@ export type ReelProps = {
   voz: string;
   musica: string | null;
   titular: string;
-  planos: { img: string; desde: number; hasta: number }[];
+  planos: { img: string; video: string | null; desde: number; hasta: number }[];
   frases: number[]; // palabras por frase: los subtitulos no cruzan de una frase a otra
   palabras: Caption[];
   golpes: number[]; // segundos con golpe de zoom y pop
@@ -36,7 +36,7 @@ const MOVS = [
   { s: [1.1, 1.1], x: [-30, 30] },
 ];
 
-const Plano: React.FC<{ img: string; n: number; i: number }> = ({ img, n, i }) => {
+const Plano: React.FC<{ img: string; video: string | null; n: number; i: number }> = ({ img, video, n, i }) => {
   const f = useCurrentFrame();
   const m = MOVS[i % MOVS.length];
   const p = interpolate(f, [0, n], [0, 1], { extrapolateRight: "clamp", easing: Easing.inOut(Easing.sin) });
@@ -45,7 +45,12 @@ const Plano: React.FC<{ img: string; n: number; i: number }> = ({ img, n, i }) =
   const x = m.x[0] + (m.x[1] - m.x[0]) * p;
   return (
     <AbsoluteFill>
-      <Img src={staticFile(img)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translateX(${x}px) scale(${s})` }} />
+      {video ? (
+        // el video ya se mueve: solo la entrada del corte y un acercamiento muy leve
+        <OffthreadVideo src={staticFile(video)} muted style={{ width: "100%", height: "100%", objectFit: "cover", transform: `scale(${1 + 0.04 * p + entrada})` }} />
+      ) : (
+        <Img src={staticFile(img)} style={{ width: "100%", height: "100%", objectFit: "cover", transform: `translateX(${x}px) scale(${s})` }} />
+      )}
     </AbsoluteFill>
   );
 };
@@ -130,7 +135,7 @@ export const Reel: React.FC<ReelProps> = (p) => {
         {p.planos.map((pl, i) => {
           const desde = Math.round(pl.desde * fps);
           const n = Math.max(1, Math.round(pl.hasta * fps) - desde);
-          return <Sequence key={i} from={desde} durationInFrames={n}><Plano img={pl.img} n={n} i={i} /></Sequence>;
+          return <Sequence key={i} from={desde} durationInFrames={n}><Plano img={pl.img} video={pl.video} n={n} i={i} /></Sequence>;
         })}
       </AbsoluteFill>
       {p.titular && <Sequence durationInFrames={55}><Titular texto={p.titular} /></Sequence>}
