@@ -306,7 +306,9 @@ def tramos_sin_pausas(sil: list[tuple[float, float]], total: float) -> list[tupl
     """Tramos que se conservan: cada silencio queda en PAUSA_S (mitad a cada lado)."""
     m, tramos, t = PAUSA_S / 2, [], 0.0
     for a, b in sil:
-        a2, b2 = (max(t, a + m), b - m) if a > 0.01 else (t, b - 0.05)  # el del principio, casi entero
+        a2, b2 = (
+            (max(t, a + m), b - m) if a > 0.01 else (t, b - 0.05)
+        )  # el del principio, casi entero
         if b2 > a2:
             if a2 > t:
                 tramos.append((t, a2))
