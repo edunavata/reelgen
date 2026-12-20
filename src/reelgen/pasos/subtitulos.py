@@ -6,7 +6,7 @@ from typing import Any
 
 from ..artefactos import escribir_atomico, hash_artefacto, sha
 from ..costes import Coste
-from ..errores import ProviderError
+from ..errores import ConfigError, ProviderError
 from ..modelos import Palabra
 from ..providers.base import Alineador
 from .base import Contexto, Paso
@@ -42,7 +42,15 @@ class PasoSubtitulos(Paso):
         if palabras is None:
             al: Alineador = ctx.proveedor("align", ctx.cfg.subtitulos.proveedor)
             ctx.log.info("subtitulos: alineando la voz con %s", al.nombre)
-            res = al.alinear(ctx.ruta("voz.mp3"), texto)
+            try:
+                res = al.alinear(ctx.ruta("voz.mp3"), texto)
+            except ConfigError as e:
+                if "forced_alignment" not in str(e):
+                    raise
+                ctx.log.warning(
+                    "subtitulos: sin permiso forced_alignment en ElevenLabs; uso proporcional"
+                )
+                res = ctx.proveedor("align", "proporcional").alinear(ctx.ruta("voz.mp3"), texto)
             palabras, coste = res.palabras, res.coste
             if not palabras:
                 raise ProviderError("el alineador no devolvio ninguna palabra")

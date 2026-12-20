@@ -7,8 +7,9 @@ from pathlib import Path
 import httpx
 import pytest
 
+from reelgen import providers
 from reelgen.config import Config, Secretos, VozCfg
-from reelgen.errores import ConfigError
+from reelgen.errores import ConfigError, ProviderError
 from reelgen.ffmpeg import duracion
 from reelgen.http import Http
 from reelgen.modelos import Palabra
@@ -124,3 +125,45 @@ def test_cortes_por_frase() -> None:
     assert cortes(["a b", "c d e"], ps, 0.6) == [(0.0, 2), (2, 4.5 + 0.6)]
     # alineador con otro numero de palabras: reparto proporcional
     assert cortes(["a b", "c d"], ps[:4] + [ps[4]], 0.0)[1][0] == ps[round(2 * 5 / 4)].ini
+
+
+def _voz_manual_ctx(tmp_path: Path, error: Exception) -> Contexto:
+    class AlineadorFalso:
+        nombre = "elevenlabs"
+
+        def alinear(self, audio: Path, texto: str) -> object:
+            raise error
+
+    (tmp_path / "guion.json").write_text(FakeLLM().completar("", "i").texto)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=8",
+                    str(tmp_path / "voz.mp3")], check=True)  # fmt: skip
+    ctx = Contexto(cfg=Config(voz={"proveedor": "fake"}, subtitulos={"proveedor": "elevenlabs"}),  # type: ignore[arg-type]
+                   secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))  # fmt: skip
+    ctx._proveedores[("align", "elevenlabs")] = AlineadorFalso()
+    return ctx
+
+
+def test_voz_manual_sin_permiso_usa_proporcional(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setitem(
+        providers.REGISTRO,
+        ("align", "proporcional"),
+        "reelgen.providers.align.proporcional:Proporcional",
+    )
+    ctx = _voz_manual_ctx(tmp_path, ConfigError("sin permiso forced_alignment"))
+    with caplog.at_level(logging.WARNING, logger="t"):
+        PasoSubtitulos().run(ctx)
+    ps, ws = leer_palabras(ctx), ctx.guion().texto.split()
+    assert [p.w for p in ps] == ws and ps[-1].fin == pytest.approx(8.0, abs=0.1)
+    avisos = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(avisos) == 1 and "forced_alignment" in avisos[0].message
+
+
+@pytest.mark.parametrize(
+    "error", [ConfigError("Falta ELEVENLABS_API_KEY"), ProviderError("HTTP 500")]
+)
+def test_voz_manual_otros_errores_fallan(tmp_path: Path, error: Exception) -> None:
+    ctx = _voz_manual_ctx(tmp_path, error)
+    with pytest.raises(type(error)):
+        PasoSubtitulos().run(ctx)
