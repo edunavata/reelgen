@@ -1,5 +1,6 @@
 import { Composition } from "remotion";
 import { Reel, type ReelProps } from "./Reel";
+import { Demo2D, muestras2D } from "./visual/Demo2D";
 
 const vacio: ReelProps = {
   fps: 30, duracion: 90, voz: "", musica: null, volMusica: 0.11, titular: "", titularY: 0.1,
@@ -9,6 +10,7 @@ const vacio: ReelProps = {
 };
 
 export const Root = () => (
+  <>
   <Composition
     id="Reel"
     component={Reel}
@@ -19,4 +21,6 @@ export const Root = () => (
     defaultProps={vacio}
     calculateMetadata={({ props }) => ({ durationInFrames: props.duracion, fps: props.fps })}
   />
+  <Composition id="Demo2D" component={Demo2D} width={1080} height={1920} fps={30} durationInFrames={90 * muestras2D.length} />
+  </>
 );

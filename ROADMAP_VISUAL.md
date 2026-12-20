@@ -14,7 +14,7 @@ Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/dem
 ## Estado
 
 - [x] 2 · Inventario y referencias.
-- [ ] 3 · Biblioteca 2D y MP4.
+- [x] 3 · Biblioteca 2D y MP4 de 18 s, 1080 × 1920. Inspeccionados seis fotogramas de la [hoja 2D](videos/demos-visuales/hoja-2d.png). [MP4 de motion graphics](videos/demos-visuales/motion-2d.mp4).
 - [ ] 4 · ThreeCanvas determinista y MP4.
 - [ ] 5 · Medición comparativa.
 - [ ] 6 · Capas híbridas.
@@ -22,4 +22,4 @@ Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/dem
 - [ ] 8 · Caché, telemetría y pruebas de compatibilidad.
 - [ ] 9 · Reel de Dani, inspección de fotogramas y correcciones.
 
-Siguiente tarea: construir la biblioteca 2D y renderizar un catálogo corto para inspeccionar la tipografía, las zonas seguras y el ritmo.
+TypeScript y el render real de la composición `Demo2D` pasaron con la instalación local. Siguiente tarea: probar ThreeCanvas con calendario, apilado, giro y partículas.
