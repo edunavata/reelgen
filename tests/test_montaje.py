@@ -157,6 +157,7 @@ def test_montaje_sigue_si_falla_la_hoja(
     def fallo(*_args: object) -> None:
         raise RuntimeError("boom")
 
+    hecho.ruta("hoja.png").write_bytes(b"anterior")
     monkeypatch.setattr(montaje, "generar_hoja", fallo)
     with caplog.at_level("WARNING", logger="reelgen"):
         pipeline.ejecutar(hecho)

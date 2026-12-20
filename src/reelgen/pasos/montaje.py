@@ -199,6 +199,7 @@ class PasoMontaje(Paso):
         seg = duracion(ctx.ruta("reel.mp4"))
         ctx.log.info("montaje: reel.mp4 (%.1f s)", seg)
         try:
+            ctx.ruta("hoja.png").unlink(missing_ok=True)
             generar_hoja(ctx.ruta("reel.mp4"), ctx.ruta("hoja.png"), seg)
         except Exception as e:  # el reel ya esta hecho: un fallo aqui no debe abortar el paso
             ctx.log.warning("montaje: no se pudo generar hoja.png (%s)", e)

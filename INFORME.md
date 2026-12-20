@@ -13,7 +13,7 @@
 
 - `config.toml` y `assets/musica/catalogo.toml` intactos.
 - `PasoMontaje.salidas` (`("reel.mp4",)`) y `PasoMontaje.version` (`9`) sin cambios, de modo que un fallo en `hoja.png` no invalida la caché de `reel.mp4`.
-- No se tocó `tests/test_montaje.py::test_props_solo_anima_lo_marcado_y_parte_lo_demas` ni `assets/sfx/` (ver nota en salida de tests).
+- No se tocó `tests/test_montaje.py::test_props_solo_anima_lo_marcado_y_parte_lo_demas` ni se versionaron assets de `assets/sfx/`.
 
 ## Riesgos
 
@@ -22,16 +22,14 @@
 
 ## Salida de los tests
 
-Comando ejecutado tras los cambios:
+Comprobaciones ejecutadas:
 
-```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest -q
-```
-
-Resultados observados:
 - `uv run ruff check .`: `All checks passed!`
 - `uv run ruff format --check .`: `62 files already formatted`
 - `uv run mypy`: `Success: no issues found in 41 source files`
-- `uv run pytest tests/test_montaje.py -k "hoja" -v`: `2 passed, 9 deselected in 4.45s`
-- `uv run pytest -q`: `1 failed, 106 passed, 1 deselected in 31.90s`
-  - El único fallo es preexistente en este worktree (`tests/test_montaje.py::test_props_solo_anima_lo_marcado_y_parte_lo_demas`): `AssertionError: assert (True and None == 'media/pop.mp3')`, porque `assets/sfx/` solo contiene `.gitkeep` y no hay ningún `pop_*.mp3`.
+- `uv run pytest tests/test_montaje.py -k "hoja" -v`: `2 passed, 9 deselected`.
+- Tras copiar al worktree los MP3 locales ignorados (sin versionarlos), `PATH=/tmp/reelgen-test-bin:$PATH uv run pytest -q`: `107 passed, 1 deselected`.
+
+## Revisión final
+
+Evita mostrar una hoja de fotogramas anterior si falla la nueva. Verificación conjunta en la rama f11-integracion.
