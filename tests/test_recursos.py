@@ -308,3 +308,22 @@ def test_plano_sin_personaje_en_un_lugar_repetido_no_lo_hereda() -> None:
     assert "no people or characters" in prompt_escena("x", sb, 9, False, True)
     sb.escenas[8].personaje = True
     assert "no people or characters" not in prompt_escena("x", sb, 9, True, True)
+
+
+def test_la_premisa_elegida_lleva_su_registro() -> None:
+    from reelgen.pasos.guion import elegir_premisa
+    from reelgen.providers.base import Completado
+
+    class Premisas:
+        nombre = "p"
+
+        def completar(self, sistema: str, usuario: str) -> Completado:
+            assert "como mucho dos premisas con el mismo registro" in sistema
+            ps = [
+                {"premisa": "a", "registro": "documental"},
+                {"premisa": "b", "registro": "diario"},
+            ]
+            return Completado(texto=json.dumps({"premisas": ps, "elegida": 2}))
+
+    d, _ = elegir_premisa(Premisas(), "reglas", "idea", 2)  # type: ignore[arg-type]
+    assert d["premisa"] == "b (registro: diario)"

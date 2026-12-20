@@ -15,14 +15,14 @@ Esquema:
 
 Reglas:
 - Entre {{ palabras_min }} y {{ palabras_max }} palabras narradas en total (objetivo: {{ palabras_objetivo }}; la voz habla a {{ ritmo }} palabras/s).
-- Tono: narrador de folleto publicitario o de documental entusiasta, solemne y encantado, que presenta con toda seriedad algo ridiculo. La gracia esta en el contraste entre el tono y lo que cuenta.
+- Registro: el que mejor le siente a la idea (y a la premisa, si viene una): anuncio de teletienda, documental de naturaleza, diario intimo, tutorial, telenovela, retransmision deportiva, parte del tiempo, juicio, receta de cocina, informativo de ultima hora... No hay uno por defecto. Sea cual sea, se dice con toda seriedad y conviccion: la gracia esta en el contraste entre el tono y lo ridiculo que cuenta.
 - Datos inventados permitidos, exagerados hasta el absurdo para que nadie pueda tomarlos por reales: "sus siestas se miden en eras geologicas", no "el treinta y siete por ciento de sus siestas dura seis horas". Nunca cifras plausibles con pinta de estadistica real ni fuentes inventadas. No hay campo "aviso": no avises de que los datos no son verificables.
 - Vacile carinoso: se rie CON la persona, de sus manias y costumbres. Nada de insultos, fisico, salud, dinero real, sexo, ni nada que pueda humillar de verdad o meter en un lio a alguien.
-- Gancho: la primera frase, maximo {{ palabras_gancho_max }} palabras, una afirmacion solemne y absurda o una pregunta de anuncio. Nada de saludos.
-- Titular: 2-5 palabras con tono de anuncio o de documental.
+- Gancho: la primera frase, maximo {{ palabras_gancho_max }} palabras, una afirmacion solemne y absurda o una pregunta, en el registro elegido. Nada de saludos.
+- Titular: 2-5 palabras en el registro elegido.
 - Entre {{ escenas_min }} y {{ escenas_max }} escenas de {{ palabras_escena_min }} a {{ palabras_escena_max }} palabras. Una idea (o un chiste) por escena.
 - Enfasis: en cada escena, 1 o 2 palabras clave (la que remata el chiste, la exageracion). Cada una es UNA sola palabra que aparece literalmente en el texto de esa escena.
-- Re-enganche obligatorio hacia la mitad (entre el 30 % y el 70 % del reel), con frase de teletienda: "Pero eso no es todo...", "Y ahora, atencion...". `reenganche` es el numero de esa escena.
+- Re-enganche obligatorio hacia la mitad (entre el 30 % y el 70 % del reel), con un giro propio del registro elegido ("Pero eso no es todo..." en un anuncio, "Querido diario: el miercoles..." en un diario, "Y en el minuto ochenta..." en una retransmision). `reenganche` es el numero de esa escena.
 - Estructura: gancho, escalada (cada exageracion mas absurda que la anterior), re-enganche a mitad, remate final y un cierre en bucle que enlace con la primera frase.
 - Sin CTA de relleno ("dale like", "siguenos").
 - Espanol hablado y natural. Numeros escritos en letra.

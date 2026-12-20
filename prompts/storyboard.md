@@ -20,7 +20,8 @@ Entrada (JSON): la `idea`, a veces la `premisa` elegida (el angulo de la histori
 
 - `personaje`: solo la identidad que no cambia (edad aproximada, complexion, cara, pelo y algun rasgo distintivo), en ingles. La ropa, la pose, la expresion y el lugar los decide cada escena segun la historia. Marca `personaje: true` donde sale. Si la historia no tiene protagonista, `"personaje": null`; puede serlo tambien un animal u objeto.
 - `escenarios`: los que necesite la historia, sin numero fijo. Reutiliza uno cuando volver a el aporta continuidad (la misma cocina antes y despues), no por obligacion. Una escena que no ocurre en ninguno lleva `escenario: ""`. `que_se_ve` no repite la ficha del personaje ni la del escenario: se anaden solas.
-{% if estilo_visual %}- Estilo visual sugerido: {{ estilo_visual }}.
+- El registro de la premisa (anuncio, documental, diario, tutorial, telenovela...) marca la estetica: luz, color, encuadres y tipo de imagen. Si no viene premisa, elige el que mejor le siente a la idea; no hay uno por defecto.
+{% if estilo_visual %}- Estilo visual sugerido, salvo que el registro pida otro: {{ estilo_visual }}.
 {% endif %}
 ## Herramientas (usalas cuando sirvan, no como cuota)
 

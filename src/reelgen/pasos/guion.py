@@ -257,7 +257,9 @@ def elegir_premisa(
         assert lista and 1 <= k <= len(lista) and all(lista)
     except (TypeError, KeyError, ValueError, AssertionError) as e:
         raise ValidationError(f"premisas sin el formato pedido: {res.texto[:200]}") from e
-    return d | {"premisa": lista[k - 1]}, res.coste.usd
+    registro = str(d["premisas"][k - 1].get("registro") or "").strip()
+    premisa = f"{lista[k - 1]} (registro: {registro})" if registro else lista[k - 1]
+    return d | {"premisa": premisa}, res.coste.usd
 
 
 def puntuar(
