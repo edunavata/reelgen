@@ -1,14 +1,4 @@
-# Preset "humor": satira y vacile entre amigos. Datos inventados y absurdos, contados con toda
-# seriedad en el registro que mejor le siente a la idea, cierre en bucle. Musica de animo "humor" si la hay.
+# Preset "humor": satira y vacile carinoso entre amigos.
 [guion]
-prompt = "humor.md"
-# sin estetica fija: la decide el registro que elija la premisa (anuncio, documental, diario...)
-estilo_visual = "expressive comedic staging, saturated colors"
-duracion_min_s = 25
-duracion_max_s = 30
-escenas_min = 9
-escenas_max = 12
-si_aviso = "continuar"  # los datos son inventados a proposito
-
-[edicion]
-animo_preferido = "humor"
+tono = "humor y vacile cariñoso entre amigos. Exagera hasta el absurdo, pero cuéntalo con toda la seriedad; la gracia sale del contraste. Nada que humille de verdad: ni físico, ni salud, ni dinero real."
+ejemplo = "Mi amigo Luis dice que llega en cinco minutos. Lo dice desde la ducha. A los veinte minutos manda un audio: ya estoy saliendo. Se oye la tele. A la media hora aparece, sudando, como si hubiera venido corriendo desde Murcia. Y pide perdón con una frase que ya es patrimonio nacional: había un tráfico... Luis vive en el portal de al lado."

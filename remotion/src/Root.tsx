@@ -2,8 +2,9 @@ import { Composition } from "remotion";
 import { Reel, type ReelProps } from "./Reel";
 
 const vacio: ReelProps = {
-  fps: 30, duracion: 90, voz: "", musica: null, titular: "", planos: [], frases: [],
-  palabras: [], golpes: [],
+  fps: 30, duracion: 90, voz: "", musica: null, volMusica: 0.11, titular: "", titularY: 0.1,
+  planos: [], frases: [], palabras: [], golpes: [], pop: null, volSfx: 0.35,
+  subtitulos: { tamano: 84, color: "#FFD60A", mayusculas: true, combinarMs: 700 },
 };
 
 export const Root = () => (

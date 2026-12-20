@@ -24,7 +24,7 @@ def test_error_accionable_sin_clave(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     import shutil
 
     raiz = Path(__file__).resolve().parents[1]
-    for d in ("formatos", "prompts"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(raiz / d, tmp_path / d)
     monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
     r = runner.invoke(app, ["una idea", "--llm", "nope"])
@@ -32,25 +32,25 @@ def test_error_accionable_sin_clave(tmp_path: Path, monkeypatch: pytest.MonkeyPa
 
 
 def test_idea_dry_run_de_punta_a_punta(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """`reel "idea" --dry-run` sin subcomando: genera el mp4 y resume ruta, duracion y escenas."""
+    """`reel "idea" --dry-run` sin subcomando: genera el mp4 y resume ruta, duracion y frases."""
     import shutil
 
     raiz = Path(__file__).resolve().parents[1]
-    for d in ("formatos", "prompts"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(raiz / d, tmp_path / d)
     monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
     r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run"])
     assert r.exit_code == 0, r.output
     (reel,) = (tmp_path / "videos").glob("*/reel.mp4")
     assert reel.stat().st_size > 10_000
-    assert "10 escenas" in r.output and "coste" in r.output
+    assert "7 frases" in r.output and "coste" in r.output
 
 
 def test_hasta_guion_en_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import shutil
 
     raiz = Path(__file__).resolve().parents[1]
-    for d in ("formatos", "prompts"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(raiz / d, tmp_path / d)
     monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
     r = runner.invoke(app, ["una idea", "--dry-run", "--hasta", "guion"])

@@ -1,22 +1,18 @@
 """Piezas de un video (guion, voz, imagen:N, musica) y su origen: generado, manual o fijado."""
 
-import json
 import re
 from pathlib import Path
 
-from . import ritmo
-from .artefactos import escribir_atomico, ficheros
+from .artefactos import ficheros
 from .errores import ConfigError
-from .ffmpeg import correr, duracion, fotogramas
-from .modelos import Edicion, Guion, Meta
+from .ffmpeg import correr, fotogramas
+from .modelos import Meta
+from .pasos.base import leer_guion
 
-PIEZA_RE = re.compile(r"^(storyboard|guion|personaje|voz|edicion|profundidad|musica|imagen:(\d+))$")
-PASOS = (
-    "storyboard", "guion", "personaje", "voz", "subtitulos", "edicion", "imagenes",
-    "profundidad", "montaje",
-)  # fmt: skip
-# piezas con un paso propio; las imagenes se gestionan por escena
-GENERABLES = ("storyboard", "guion", "personaje", "voz", "edicion", "profundidad")
+PIEZA_RE = re.compile(r"^(guion|personaje|voz|musica|imagen:(\d+))$")
+PASOS = ("guion", "personaje", "voz", "subtitulos", "imagenes", "animacion", "montaje")
+# piezas con un paso propio; las imagenes se gestionan por frase
+GENERABLES = ("guion", "personaje", "voz")
 
 
 def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
@@ -26,7 +22,7 @@ def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
         return t
     m = PIEZA_RE.match(t)
     if not m:
-        validas = "storyboard, guion, personaje, voz, edicion, profundidad, imagen:N, musica" + (
+        validas = "guion, personaje, voz, imagen:N, musica" + (
             ", " + ", ".join(p for p in PASOS if p not in GENERABLES) if admitir_pasos else ""
         )
         raise ConfigError(f"Pieza '{texto}' desconocida. Piezas: {validas}")
@@ -52,18 +48,14 @@ def num_imagen(pieza: str) -> int:
 
 
 def ficheros_de(carpeta: Path, pieza: str) -> list[Path]:
-    if pieza in ("guion", "storyboard"):
-        return ficheros(carpeta, f"{pieza}.json")
+    if pieza == "guion":
+        return ficheros(carpeta, "guion.json")
     if pieza == "personaje":
         return ficheros(carpeta, "personaje.*")
     if pieza == "voz":
         return ficheros(carpeta, "voz.mp3")
     if pieza == "musica":
         return ficheros(carpeta, "musica.mp3")
-    if pieza == "edicion":
-        return ficheros(carpeta, "edicion.json")
-    if pieza == "profundidad":
-        return ficheros(carpeta, "profundidad_*.png")
     return ficheros(carpeta, f"img_{num_imagen(pieza):02d}.*")
 
 
@@ -110,46 +102,19 @@ def convertir_imagen(archivo: Path, destino: Path, aspecto: str = "9:16") -> Non
     tmp.replace(destino)
 
 
-def guardar_edicion(carpeta: Path, archivo: Path) -> None:
-    """Valida el JSON del usuario (esquema y palabras existentes) y lo copia como edicion.json."""
-    archivo = _exigir_archivo(archivo)
-    try:
-        ed = Edicion.model_validate_json(archivo.read_text(encoding="utf-8"))
-    except (ValueError, OSError) as e:
-        raise ConfigError(f"{archivo} no es una edicion valida: {e}") from e
-    if (carpeta / "palabras.json").exists():
-        n = len(json.loads((carpeta / "palabras.json").read_text(encoding="utf-8")))
-        malas = [v.palabra for v in ed.eventos if v.palabra >= n]
-        if malas:
-            raise ConfigError(f"La edicion usa palabras que no existen (hay {n}): {malas}")
-    escribir_atomico(carpeta / "edicion.json", ed.model_dump_json(indent=2))
-
-
 def guardar_manual(
     carpeta: Path, meta: Meta, pieza: str, archivo: Path, aspecto: str = "9:16"
 ) -> None:
     """Copia/convierte el archivo del usuario dentro del video y marca la pieza como manual."""
-    if pieza in ("guion", "storyboard"):
+    if pieza == "guion":
         raise ConfigError(
-            f"El {pieza} no se sustituye con un archivo: editalo en {pieza}.json y usa "
-            f"reel fijar {pieza}"
+            "El guion no se sustituye con un archivo: editalo en guion.json (o reel --revisar) "
+            "y usa reel fijar guion"
         )
-    if pieza == "profundidad":
-        raise ConfigError(
-            "La profundidad es un mapa por imagen: sustituye profundidad_NN.png y usa "
-            "reel fijar profundidad"
-        )
-    if pieza == "voz":
+    if pieza == "voz":  # sus tiempos por palabra los saca el alineador del paso subtitulos
         convertir_audio(archivo, carpeta / "voz.mp3")
-        if (carpeta / "guion.json").exists():  # ritmo de esta voz, por video
-            gv = Guion.model_validate_json((carpeta / "guion.json").read_text(encoding="utf-8"))
-            ritmo.registrar(
-                ritmo.clave_manual(carpeta), len(gv.texto.split()) / duracion(carpeta / "voz.mp3")
-            )
     elif pieza == "musica":
         convertir_audio(archivo, carpeta / "musica.mp3")
-    elif pieza == "edicion":
-        guardar_edicion(carpeta, archivo)
     elif pieza == "personaje":
         destino = carpeta / "personaje.png"
         convertir_imagen(archivo, destino, aspecto)
@@ -158,15 +123,11 @@ def guardar_manual(
                 vieja.unlink()
     else:
         n = num_imagen(pieza)
-        g = (
-            Guion.model_validate_json((carpeta / "guion.json").read_text(encoding="utf-8"))
-            if (carpeta / "guion.json").exists()
-            else None
-        )
-        if g is None:
+        if not (carpeta / "guion.json").exists():
             raise ConfigError('Genera primero el guion: reel "idea" --hasta guion')
-        if n > len(g.escenas):
-            raise ConfigError(f"El guion tiene {len(g.escenas)} escenas: no existe {pieza}")
+        g = leer_guion(carpeta / "guion.json")
+        if n > len(g.frases):
+            raise ConfigError(f"El guion tiene {len(g.frases)} frases: no existe {pieza}")
         destino = carpeta / f"img_{n:02d}.png"
         convertir_imagen(archivo, destino, aspecto)
         for vieja in ficheros_de(carpeta, pieza):
@@ -178,13 +139,10 @@ def guardar_manual(
 
 def invalidar(carpeta: Path, meta: Meta, pieza: str) -> None:
     """Hace que el pipeline vuelva a generar la pieza (borra la huella con la que se dio por buena)."""
-    if pieza in ("guion", "personaje", "voz", "edicion", "subtitulos", "montaje"):
+    if pieza in ("guion", "personaje", "voz", "subtitulos", "montaje"):
         meta.pasos.pop(pieza, None)
-    elif pieza == "storyboard":  # el guion sale de el: se reescribe (salvo si esta fijado)
-        meta.pasos.pop(pieza, None)
-        meta.pasos.pop("guion", None)
-    elif pieza == "profundidad":
-        meta.profundidad.clear()
+    elif pieza == "animacion":
+        meta.animaciones.clear()
         meta.pasos.pop(pieza, None)
     elif pieza == "imagenes":
         meta.imagenes.clear()
@@ -199,9 +157,7 @@ def invalidar(carpeta: Path, meta: Meta, pieza: str) -> None:
 
 def fijar(carpeta: Path, meta: Meta, pieza: str) -> str:
     if pieza == "musica" or (pieza in PASOS and pieza not in GENERABLES):
-        raise ConfigError(
-            "Solo se pueden fijar storyboard, guion, personaje, voz, edicion, profundidad e imagen:N"
-        )
+        raise ConfigError("Solo se pueden fijar guion, personaje, voz e imagen:N")
     actual = origen(meta, pieza)
     if actual != "generado":
         return f"{pieza} ya es {actual}: no se toca"
@@ -233,9 +189,7 @@ def marcar_para_rehacer(carpeta: Path, meta: Meta, pieza: str) -> list[str]:
             "La musica no se genera: usa reel usar musica <archivo> o reel soltar musica"
         )
     if pieza == "imagenes":  # todas las generadas; las fijadas/manuales no se tocan
-        n = len(
-            Guion.model_validate_json((carpeta / "guion.json").read_text(encoding="utf-8")).escenas
-        )
+        n = len(leer_guion(carpeta / "guion.json").frases)
         for i in range(1, n + 1):
             if origen(meta, f"imagen:{i}") == "generado":
                 meta.imagenes.pop(f"{i:02d}", None)

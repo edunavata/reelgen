@@ -17,8 +17,8 @@ from .config import Config, cargar, cargar_secretos
 from .costes import formatear
 from .errores import ConfigError
 from .ffmpeg import duracion
-from .modelos import Guion, Meta, Storyboard
-from .pasos.base import Contexto
+from .modelos import Meta, errores_de_guion
+from .pasos.base import Contexto, leer_guion
 from .pipeline import Plan
 
 consola = Console()
@@ -114,60 +114,46 @@ def terminar(ctx: Contexto, resultado: str, hasta: str | None = None) -> None:
         return
     if not reel.exists():
         return
-    n = len(Guion.model_validate_json(ctx.ruta("guion.json").read_text(encoding="utf-8")).escenas)
+    n = len(ctx.guion().frases)
     consola.print(f"\n[bold green]Listo:[/bold green] {reel}")
-    consola.print(f"{duracion(reel):.1f} s · {n} escenas · coste {formatear(ctx.costes.total)}")
+    consola.print(f"{duracion(reel):.1f} s · {n} frases · coste {formatear(ctx.costes.total)}")
     if resultado == "hecho" and ctx.cfg.cli.abrir_al_terminar and es_tty():
         abrir_archivo(reel, estricto=False)
 
 
-def mostrar_storyboard(sb: Storyboard) -> None:
-    p = sb.personaje
-    consola.print(f"[bold]Personaje:[/bold] {p.nombre}: {p.descripcion}" if p else "Sin personaje")
-    for e in sb.escenarios:
-        consola.print(f"[bold]Escenario {e.id}:[/bold] {e.descripcion}")
-    for i, x in enumerate(sb.escenas, 1):
-        extra = " · parallax" if x.parallax else ""
-        extra += "" if x.personaje or x.animacion else " · sin personaje"
-        extra += "".join(f" · cartel {c.texto!r}" for c in x.carteles)
-        extra += f" · animacion {x.animacion.plantilla}" if x.animacion else ""
-        animo = f"[italic]{x.animo}[/italic] · " if x.animo else ""
-        consola.print(
-            f"{i:2d}. {animo}{x.plano} · {x.camara}{extra} · {x.que_pasa} [dim]({x.motivo})[/dim]"
-        )
+def mostrar_guion(ctx: Contexto) -> None:
+    g = ctx.guion()
+    consola.print(f"[bold]{g.titulo}[/bold] · titular {g.titular!r} · musica {g.musica or '-'}")
+    consola.print(f"[bold]Personaje:[/bold] {g.personaje}" if g.personaje else "Sin personaje")
+    for i, f in enumerate(g.frases, 1):
+        extra = f" · [cyan]anima: {f.animacion}[/cyan]" if f.animacion else ""
+        consola.print(f"{i:2d}. [dim]{f.lugar or '-'}[/dim] {f.texto}{extra}")
 
 
 def revisar_guion(ctx: Contexto) -> None:
-    """Muestra el storyboard y abre $EDITOR con guion.json (y storyboard.json si existe). Lo que
-    cambie se valida y se fija (no se regenera); si solo cambia el storyboard, el guion se
-    reescribe a partir de el."""
-    rutas = [r for r in (ctx.ruta("guion.json"), ctx.ruta("storyboard.json")) if r.exists()]
+    """Muestra el guion y abre $EDITOR con guion.json. Si cambia, se valida y se fija (no se
+    regenera al reanudar)."""
+    ruta = ctx.ruta("guion.json")
     editor = shlex.split(os.environ.get("EDITOR") or "vi")
     if not editor or shutil.which(editor[0]) is None:
         raise ConfigError(f"No encuentro el editor {editor[0] if editor else ''!r}: define $EDITOR")
-    if len(rutas) > 1:
-        mostrar_storyboard(Storyboard.model_validate_json(rutas[1].read_text(encoding="utf-8")))
-    antes = [r.read_bytes() for r in rutas]
-    subprocess.run([*editor, *map(str, rutas)], check=False)  # hereda stdin: usa la terminal
-    cambiadas = [r for r, a in zip(rutas, antes, strict=True) if r.read_bytes() != a]
-    if not cambiadas:
+    mostrar_guion(ctx)
+    antes = ruta.read_bytes()
+    subprocess.run([*editor, str(ruta)], check=False)  # hereda stdin: usa la terminal
+    if ruta.read_bytes() == antes:
         consola.print("Guion sin cambios: sigo.")
         return
-    for ruta in cambiadas:
-        pieza, modelo = (ruta.stem, Guion if ruta.stem == "guion" else Storyboard)
-        try:
-            modelo.model_validate_json(ruta.read_text(encoding="utf-8"))
-        except ValueError as e:
-            raise ConfigError(
-                f"{ruta.name} no es valido tras editarlo: {e}\n"
-                f"Corrigelo y sigue con: reel fijar {ctx.carpeta.name} {pieza}"
-            ) from e
-        if ctx.meta.origen.get(pieza, "generado") == "generado":
-            ctx.meta.origen[pieza] = "fijado"  # tus cambios no se pierden al reanudar
+    try:
+        errores = errores_de_guion(leer_guion(ruta))
+    except ConfigError as e:
+        errores = [str(e)]
+    if errores:
+        raise ConfigError(f"guion.json no es valido tras editarlo: {'; '.join(errores)}\n"
+                          f"Corrigelo y sigue con: reel fijar {ctx.carpeta.name} guion")  # fmt: skip
+    if ctx.meta.origen.get("guion", "generado") == "generado":
+        ctx.meta.origen["guion"] = "fijado"  # tus cambios no se pierden al reanudar
     ctx.guardar_meta()
-    consola.print(
-        f"{' y '.join(r.stem.capitalize() for r in cambiadas)} editado y fijado: sigo con el resto."
-    )
+    consola.print("Guion editado y fijado: sigo con el resto.")
 
 
 def copiar_al_portapapeles(texto: str) -> bool:

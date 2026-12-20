@@ -4,6 +4,7 @@ Precedencia (menor a mayor): defecto en codigo -> config.toml -> preset de forma
 -> config.toml del video -> variables de entorno (REELGEN_SECCION__CLAVE) -> flags de la CLI.
 """
 
+import logging
 import os
 import tomllib
 from pathlib import Path
@@ -30,210 +31,92 @@ class _Seccion(BaseModel):
 
 
 class GuionCfg(_Seccion):
+    """Guion de una pasada: prompts/guion.md con el tono y el ejemplo del formato."""
+
     proveedor: str = "claude"
-    premisas: int = 8  # angulos distintos antes de escribir; 0 = sin premisas
-    candidatos: int = 3  # guiones para la premisa elegida; un critico se queda el mejor
-    pulido: bool = True  # ultima pasada: quita relleno y afila el remate
-    modelo: str = "sonnet"  # alias para `claude -p --model`
+    modelo: str = "opus"  # alias para `claude -p --model`
     modelo_openrouter: str = "anthropic/claude-sonnet-4.5"
-    # backend y modelo por etapa; "" = los del guion (`proveedor` y su modelo). El modelo es el de
-    # ese backend: alias de `claude -p` (opus, sonnet) o id de OpenRouter (anthropic/claude-opus-5.5)
-    proveedor_storyboard: str = ""  # storyboard y premisas
-    modelo_storyboard: str = ""
-    proveedor_critico: str = ""  # puntua candidatos y el pulido
-    modelo_critico: str = ""
-    prompt: str = "curiosidad.md"
-    estilo_visual: str = ""
-    reintentos: int = 2
-    si_aviso: Literal["parar", "continuar"] = "parar"  # solo en modo no interactivo
-    duracion_min_s: float = 25.0
-    duracion_max_s: float = 30.0
-    palabras_por_segundo: float = (
-        2.9  # valor por defecto; se sustituye por el ritmo medido de la voz
+    prompt: str = "guion.md"
+    tono: str = (
+        "divulgación con asombro. Solo datos bien establecidos; si algo es dudoso, no lo cuentes. "
+        "Cada frase deja una pregunta que la siguiente responde."
     )
-    palabras_min: int | None = None  # None: duracion_min_s * ritmo
-    palabras_max: int | None = None  # None: duracion_max_s * ritmo
-    escenas_min: int = 9
-    escenas_max: int = 12
-    palabras_escena_min: int = 5
-    palabras_escena_max: int = 12
-    palabras_gancho_max: int = 12
-
-    def limites_palabras(self, wps: float | None = None) -> tuple[int, int]:
-        """(min, max) de palabras narradas: los de config o, si no, duracion x ritmo de la voz."""
-        r = wps or self.palabras_por_segundo
-        lo = self.palabras_min if self.palabras_min is not None else round(self.duracion_min_s * r)
-        hi = self.palabras_max if self.palabras_max is not None else round(self.duracion_max_s * r)
-        return lo, hi
-
-    def escenas_max_para(self, wps: float | None = None) -> int:
-        """Escenas que caben en el maximo de palabras: el gancho (3 o mas) y el resto con su
-        minimo por escena mas una palabra de margen. Con el minimo justo (11 escenas en 53
-        palabras) el guion no tiene por donde moverse y los candidatos fallan."""
-        _, hi = self.limites_palabras(wps)
-        cabe = 1 + (hi - 3) // (self.palabras_escena_min + 1)
-        return max(self.escenas_min, min(self.escenas_max, cabe))
-
-
-# no son reglas del guion: cambiarlos no debe rehacer guiones ni storyboards ya hechos
-MODELOS_POR_ETAPA = {
-    "proveedor_storyboard",
-    "modelo_storyboard",
-    "proveedor_critico",
-    "modelo_critico",
-}
-
-
-def reglas_guion(g: GuionCfg) -> dict[str, Any]:
-    return g.model_dump(exclude=MODELOS_POR_ETAPA)
+    ejemplo: str = ""  # un guion bueno de otra idea, en el mismo formato
+    reintentos: int = 2
 
 
 class VozCfg(_Seccion):
     proveedor: str = "elevenlabs"
-    # eleven_multilingual_v2: pausas con <break>, sin etiquetas. eleven_v3: etiquetas de emocion
-    # ([excited]...) y pausas por parrafo, pero en textos largos sonaba robotica y metalica
     modelo: Literal["eleven_multilingual_v2", "eleven_v3"] = "eleven_multilingual_v2"
     voice_id: str = ""
     # voice_settings de ElevenLabs (entran en la huella de la voz)
-    stability: float = 0.5  # menos = mas expresiva (con 0,35 v3 sonaba metalica); mas = monotona
+    stability: float = 0.5
     similarity_boost: float = 0.75
-    style: float = 0.3  # exagera el estilo de la voz
+    style: float = 0.3
     use_speaker_boost: bool = True
     speed: float = 1.0  # 0,7-1,2
-    pausa_s: float = 0.4  # pausa entre escenas con multilingual_v2 (<break>); v3 usa parrafos
-    duracion_max_s: float = 40.0
-    atempo_max: float = 1.15
-    si_excede: Literal["avisar", "regenerar"] = "avisar"
+    pausa_max_s: float = 0.2  # los silencios mas largos de la voz generada se recortan a esto
 
 
 class SubtitulosCfg(_Seccion):
-    proveedor: str = "whisper"
-    modelo: str = "turbo"
-    idioma: str = "es"
-    palabras_por_grupo: int = 3
-    fuente: str = "DejaVu Sans"
+    # tiempos por palabra de una voz manual (la generada ya trae los suyos): "elevenlabs" (forced
+    # alignment, la clave necesita ese permiso) o "proporcional" (local, aproximado)
+    proveedor: str = "elevenlabs"
+    combinar_ms: int = 700  # palabras que caben juntas en pantalla
     tamano: int = 84
-    escala_activa: float = 1.12
-    margen_v: int = 620
+    color_activo: str = "FFD60A"  # RGB hex de la palabra que suena
     mayusculas: bool = True
-    color_activo: str = "FFFF00"  # RGB hex
-    color_enfasis: str = "FF8C00"  # naranja
-    escala_enfasis: float = 1.25
-    umbral_coincidencia: float = 0.8  # voz manual: similitud minima con el guion para corregir
-
-
-class CartelesCfg(_Seccion):
-    """Carteles con una palabra o dato clave ("30 PAGINAS") que el storyboard marca en una
-    escena; se dibujan en la pasada final cuando la voz dice su palabra."""
-
-    max_por_reel: int = 4  # se valida en el storyboard (0 = sin carteles)
-    duracion_s: float = 1.6
-    fuente: str = "DejaVu Sans"
-    tamano: int = 110
-    color_texto: str = "FFD400"  # RGB hex, en negrita
-    color_fondo: str = "141414"
-    opacidad_fondo: float = 0.85
-    radio: int = 36  # esquinas redondeadas (px)
-    relleno: int = 44  # margen del texto dentro del fondo (px)
-    posicion_y: float = 0.30  # centro del cartel (fraccion del alto)
-    # subtitulos mientras hay un cartel: "reducir" (mas pequenos y tenues), "ocultar" o "normal"
-    subtitulos: Literal["reducir", "ocultar", "normal"] = "reducir"
-    escala_subtitulos: float = 0.7
 
 
 class ImagenesCfg(_Seccion):
     proveedor: str = "openrouter"
-    modelo: str = "google/gemini-2.5-flash-image"
+    modelo: str = "google/gemini-3.1-flash-image"  # Nano Banana 2
     aspect_ratio: str = "9:16"
+    estilo: str = (
+        "3D animated feature film still, stylized character with expressive face, soft global "
+        "illumination, rich saturated colors, cinematic lighting, shallow depth of field"
+    )
     paralelo: int = 4
-    reintentos: int = 4
+    revisar: bool = True  # Opus mira la hoja de imagenes y rehace las malas (una vez)
 
 
-class EdicionCfg(_Seccion):
-    """Editor: decide movimientos y efectos (edicion.json). `sobrio` = solo reglas, sin LLM."""
+class AnimacionCfg(_Seccion):
+    """Imagen a video de las frases que el guion marca con una `animacion`."""
 
-    modo: Literal["llm", "sobrio"] = "llm"
-    proveedor: str = "claude"
-    modelo: str = "sonnet"
-    modelo_openrouter: str = "anthropic/claude-sonnet-4.5"
-    prompt: str = "edicion.md"
-    reintentos: int = 2
-    golpe_zoom_max: int = 3
-    pop_max: int = 3
-    whoosh_max: int = 4
-    transicion_max: int = 1
-    separacion_min_s: float = 3.0  # entre eventos (salvo golpe de zoom + pop del climax)
-    inicio_libre_s: float = 0.5  # sin efectos al principio, solo el titular
-    animo_preferido: str = ""  # si el catalogo de musica tiene canciones con ese animo, solo esas
-
-
-class ProfundidadCfg(_Seccion):
-    """Mapa de profundidad por imagen (profundidad_NN.png) para el parallax."""
-
-    proveedor: str = "depth_anything"
-    modelo: str = "depth-anything/Depth-Anything-V2-Small-hf"
-
-
-class ParallaxCfg(_Seccion):
-    # desplazamiento extra del primer plano frente al fondo (fraccion del ancho); ~20 px por
-    # escena a 1080. Mas de ~0,04 estira los contornos
-    amplitud: float = 0.03
-    # radio del suavizado del mapa (fraccion del ancho): evita desgarros en los contornos
-    suavizado: float = 0.008
-    umbral_uniforme: float = 0.15  # si el mapa varia menos (p98 - p2), la escena va sin parallax
-    # en los planos con parallax: desenfoque del fondo segun la profundidad, con el foco en el
-    # primer plano (sigma maximo, fraccion del ancho; 0 = sin) y vineta suave (0 = sin)
-    desenfoque: float = 0.005
-    vineta: float = 0.25
+    proveedor: str = "openrouter"
+    modelo: str = "x-ai/grok-imagine-video-1.5-lite"
+    resolucion: str = "720p"
+    activa: bool = True
 
 
 class MontajeCfg(_Seccion):
     ancho: int = 1080
     alto: int = 1920
     fps: int = 30
-    zoom: float = 0.06  # amplitud base del movimiento de camara
-    movimiento: Literal["parallax", "plano"] = "parallax"  # plano: sin mapas de profundidad
-    codec: Literal["libx264", "h264_nvenc"] = "libx264"
-    preset: str = "veryfast"
-    preset_nvenc: str = "p4"
-    crf: int = 20
+    crf: int = 18
     lufs: float = -14.0
-    cola_s: float = 0.5  # silencio final tras la voz
-    plano_max_s: float = 3.0  # ningun plano dura mas: las escenas largas se dividen
-    semilla: int | None = None  # None: derivada de la idea (reproducible)
-    punch: bool = True  # golpe de zoom en las palabras de enfasis
-    punch_s: float = 0.4  # pulso de coseno; con menos de ~0,3 s se ve como un salto
-    punch_zoom: float = 0.04
+    cola_s: float = 0.6  # tras la ultima palabra
+    plano_max_s: float = 3.0  # un plano fijo mas largo se parte en cortes de la misma imagen
     titular: bool = True
-    titular_s: float = 1.5
-    barra_progreso: bool = True
-    barra_altura: int = 12
-    musica: bool = True  # sin musica.mp3 en el video, una aleatoria de assets/musica/
-    vol_musica: float = 0.15
-    techo_db: float = -1.0  # limitador final de toda la mezcla (dBTP)
-    ducking: bool = True
-    ducking_ratio: float = 4.0
-    musica_fade_in_s: float = 1.0
-    musica_fade_out_s: float = 2.0
-    sfx: bool = (
-        True  # assets/sfx/: whoosh_*, pop_* y transicion_* segun los eventos de edicion.json
-    )
-    vol_whoosh: float = 0.18
-    vol_pop: float = 0.15
-    vol_transicion: float = 0.15
+    musica: bool = True  # sin musica.mp3 en el video, una del catalogo segun el guion
+    vol_musica: float = 0.11
+    sfx: bool = True  # pop en las palabras `clave`
+    vol_sfx: float = 0.35
+    semilla: int | None = None  # None: derivada de la idea (reproducible)
 
 
 class CliCfg(_Seccion):
     abrir_al_terminar: bool = True
     confirmar_si_coste_usd: float = 0.20
-    max_coste_sin_tty_usd: float = 1.0  # sin TTY y sin --si, aborta si el coste estimado lo supera
+    max_coste_sin_tty_usd: float = 3.0  # sin TTY y sin --si, aborta si el coste estimado lo supera
 
 
 class PreciosCfg(_Seccion):
-    """Aproximados, solo para la estimacion final."""
+    """Aproximados, solo para la estimacion previa (el coste real sale de las respuestas)."""
 
-    imagen_usd: float = 0.039
-    tts_usd_por_1k_caracteres: float = 0.18
+    imagen_usd: float = 0.068
+    video_usd_por_s: float = 0.03
+    tts_usd_por_1k_caracteres: float = 0.08
     llm_openrouter_usd_por_mtok_entrada: float = 3.0
     llm_openrouter_usd_por_mtok_salida: float = 15.0
 
@@ -248,11 +131,8 @@ class Config(BaseSettings):
     voz: VozCfg = VozCfg()
     subtitulos: SubtitulosCfg = SubtitulosCfg()
     imagenes: ImagenesCfg = ImagenesCfg()
-    carteles: CartelesCfg = CartelesCfg()
-    edicion: EdicionCfg = EdicionCfg()
-    profundidad: ProfundidadCfg = ProfundidadCfg()
+    animacion: AnimacionCfg = AnimacionCfg()
     montaje: MontajeCfg = MontajeCfg()
-    parallax: ParallaxCfg = ParallaxCfg()
     precios: PreciosCfg = PreciosCfg()
     cli: CliCfg = CliCfg()
 
@@ -322,11 +202,44 @@ def _desde_env() -> dict[str, Any]:
 
 
 class Resuelta(BaseModel):
-    """Config final y, para cada clave, la capa de la que sale."""
+    """Config final, la capa de la que sale cada clave y las claves obsoletas que se ignoraron."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
     cfg: Config
     origen: dict[str, str]
+    ignoradas: list[str] = []
+
+
+# claves de versiones anteriores: se ignoran con un aviso (cualquier otra desconocida es un error)
+OBSOLETAS = {
+    "carteles", "edicion", "profundidad", "parallax",
+    *(f"guion.{k}" for k in (
+        "premisas", "candidatos", "pulido", "proveedor_storyboard", "modelo_storyboard",
+        "proveedor_critico", "modelo_critico", "estilo_visual", "si_aviso", "duracion_min_s",
+        "duracion_max_s", "palabras_por_segundo", "palabras_min", "palabras_max", "escenas_min",
+        "escenas_max", "palabras_escena_min", "palabras_escena_max", "palabras_gancho_max")),
+    *(f"voz.{k}" for k in ("pausa_s", "duracion_max_s", "atempo_max", "si_excede")),
+    *(f"subtitulos.{k}" for k in (
+        "modelo", "idioma", "palabras_por_grupo", "fuente", "escala_activa", "margen_v",
+        "color_enfasis", "escala_enfasis", "umbral_coincidencia")),
+    "imagenes.reintentos",
+    *(f"montaje.{k}" for k in (
+        "zoom", "movimiento", "codec", "preset", "preset_nvenc", "punch", "punch_s", "punch_zoom",
+        "titular_s", "barra_progreso", "barra_altura", "techo_db", "ducking", "ducking_ratio",
+        "musica_fade_in_s", "musica_fade_out_s", "vol_whoosh", "vol_pop", "vol_transicion")),
+}  # fmt: skip
+
+
+def _podar(d: dict[str, Any], pref: str = "") -> list[str]:
+    """Quita (y devuelve) las claves OBSOLETAS: las configs de antes siguen cargando."""
+    fuera: list[str] = []
+    for k in list(d):
+        if pref + k in OBSOLETAS:
+            fuera.append(pref + k)
+            del d[k]
+        elif isinstance(d[k], dict) and not pref:
+            fuera += _podar(d[k], f"{k}.")
+    return fuera
 
 
 def cargar(
@@ -363,9 +276,16 @@ def cargar(
         fusion = _fusionar(fusion, capa)
         for k in _aplanar(capa):
             origen[k] = nombre
+    ignoradas = _podar(fusion)
+    if ignoradas:  # configs de versiones anteriores: cargan, pero se avisa una vez
+        logging.getLogger("reelgen").warning(
+            "Config: ignoro claves que ya no existen: %s", ", ".join(ignoradas)
+        )
     try:
         cfg = Config(**fusion)
     except pydantic.ValidationError as e:
         det = "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors())
         raise ConfigError(f"Configuracion invalida: {det}") from e
-    return Resuelta(cfg=cfg, origen=origen)
+    return Resuelta(
+        cfg=cfg, origen={k: v for k, v in origen.items() if k not in ignoradas}, ignoradas=ignoradas
+    )

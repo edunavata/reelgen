@@ -6,90 +6,80 @@
 reel "los pulpos tienen tres corazones"
 ```
 
-genera, sin ningun paso manual, un `reel.mp4` vertical listo para subir: guion optimizado para retencion, voz, imagenes, subtitulos palabra a palabra y montaje.
+genera, sin ningun paso manual, un `reel.mp4` vertical listo para subir: guion, voz, imagenes coherentes, algunas escenas animadas, subtitulos palabra a palabra y montaje.
 
-El pipeline actual ya funciona y esta probado a mano (carpeta `legacy/`: `guion.json`, `imagenes.py`, `subtitulos.py`, `montaje.py`). Este proyecto lo convierte en una herramienta automatica, reanudable y versionada. **Reutiliza la logica de `legacy/` siempre que puedas**, sobre todo el montaje con ffmpeg y el formato ASS, que ya estan validados.
+Desde la fase 1 de calidad (diciembre de 2026) el flujo es el que se probo en `scripts/reel2.py` (fases 0 y 0.5): un guion de una pasada con Opus, la voz con sus tiempos, imagenes con referencias, animacion solo donde hay accion y montaje en Remotion. `legacy/` queda solo como referencia historica.
 
 ## Entorno del usuario
 
 - Fedora 44, RTX 5060 Ti 16 GB (Blackwell, `sm_120`), driver 620.85, ffmpeg de RPM Fusion con libx264 y h264_nvenc.
 - `uv` instalado. Claude Code instalado y con sesion iniciada (suscripcion).
-- PyTorch debe ser una build **cu128 o superior**. Con builds mas antiguas falla en Blackwell.
-- Problemas ya encontrados y resueltos (no repetirlos):
-  - `torchaudio.save()` en versiones nuevas exige `torchcodec`. Para escribir audio usa `soundfile` o ffmpeg.
-  - Los avisos `_POSIX_C_SOURCE redefined` de Triton son inofensivos.
+- Node 22 para Remotion (`npm ci --prefix remotion`). Sin GPU: todo va por API.
 
 ## Flujo
 
 ```
-idea ─► 1 guion ─► 2 voz ─► 3 subtitulos ─► 4 imagenes ─► 5 montaje ─► reel.mp4
-         (LLM)    (ElevenLabs)  (Whisper GPU)   (OpenRouter)   (ffmpeg)
+idea ─► guion ─► personaje ─► imagenes (+ revision) ─► animacion ─► montaje ─► reel.mp4
+         (Opus)   (retrato)     (Nano Banana 2, Opus)    (Grok Lite)   (Remotion)
+           └──► voz ─► subtitulos ─────────────────────────┘
+               (ElevenLabs con tiempos)
 ```
 
-Las imagenes (4) no dependen de la voz, pueden ir en paralelo con 2-3.
+Voz e imagenes van en paralelo. La animacion necesita las imagenes y la duracion de cada frase.
 
-### 1. Guion (LLM con backend elegible)
+### 1. Guion (Opus, una pasada)
 
-Dos backends, intercambiables con `--llm` o `config.toml`:
-
-- **`claude` (por defecto):** Claude Code en modo headless, usando la suscripcion del usuario para no gastar creditos de OpenRouter. Algo como `claude -p "<prompt>" --output-format json --model sonnet`, sin herramientas y en un solo turno. Comprueba los flags exactos con `claude --help`. Lee el texto del campo `result` del JSON.
-- **`openrouter`:** `POST https://openrouter.ai/api/v1/chat/completions`, con el modelo configurable (por defecto un Claude Sonnet).
-
-Ambos implementan la misma interfaz (`generar_guion(idea, cfg) -> Guion`). La salida se valida con **pydantic** contra este esquema:
+- Backend `claude` por defecto (`claude -p --model opus --tools ""`, por la suscripcion) u `openrouter`, con la misma interfaz.
+- Prompt unico `prompts/guion.md` (Jinja2): pocos principios y un ejemplo. El tono y el ejemplo los pone el preset (`formatos/*.toml`, `[guion] tono` y `ejemplo`). No hay cuotas de palabras ni de escenas por frase: la duracion sale de la voz.
+- Principios: el gancho funciona de oido, causa y efecto, frases naturales, una idea bien desarrollada y un **final que es un remate o un giro, nunca una moraleja explicita**.
+- Esquema (pydantic):
 
 ```json
 {
-  "titulo": "string corto",
-  "gancho": "primera frase, igual que escenas[0].texto",
-  "estilo": "estilo visual comun en ingles para todos los prompts de imagen",
-  "escenas": [{"texto": "frase narrada en espanol", "prompt": "descripcion de imagen en ingles"}],
-  "descripcion": "texto para el post",
-  "hashtags": ["..."]
+  "titulo": "corto",
+  "titular": "2-5 palabras en pantalla durante la primera frase",
+  "personaje": "identidad fija del protagonista en ingles, o null",
+  "frases": [{"texto": "es", "imagen": "en", "personaje": true, "lugar": "cocina",
+              "animacion": "accion fisica concreta en ingles, o null"}],
+  "clave": ["palabras literales con golpe"],
+  "musica": "un animo del catalogo",
+  "descripcion": "...", "hashtags": ["#..."]
 }
 ```
 
-Si el JSON no valida o incumple las reglas de abajo, se reintenta hasta 2 veces y se le pasan al LLM los errores concretos ("tienes 128 palabras, el maximo es 100").
+- Solo se anima lo que Opus marca con una accion concreta (2-4 por reel). Las demas frases las mueve el montaje aunque duren mas de 3 s.
+- Si el JSON no valida (3-14 frases, ficha si hay personaje, `animacion` no vacia), se reintenta con los errores concretos.
 
-**Reglas del guion (van en el prompt de sistema, en `prompts/guion.md`, editable y versionado):**
+### 2. Voz (ElevenLabs con tiempos)
 
-- Duracion objetivo de 30-35 s. Con la voz de ElevenLabs se ha medido ~2,9 palabras/s, asi que el objetivo son **85-100 palabras en total** (configurable: `duracion_objetivo_s`, `palabras_por_segundo`).
-- **Gancho** en la primera frase: 12 palabras como maximo, un dato sorprendente o una pregunta que abra curiosidad. Nada de presentaciones ("Hola", "Hoy te voy a contar").
-- **9-12 escenas** de 5-12 palabras cada una. Una idea por escena; cada escena dura 2-4 s en pantalla.
-- Estructura: gancho → escalada (cada dato mas sorprendente que el anterior) → giro ("pero lo mas loco...") → **cierre en bucle** que enlaza con la primera frase, para que el reel se vuelva a ver.
-- Sin CTA de relleno ("dale like", "siguenos").
-- Espanol de Espana, hablado y natural. Numeros escritos en letra para que la voz los lea bien. Frases cortas.
-- **Exactitud:** solo datos bien establecidos. Si la idea no da para datos verificables, el LLM debe decirlo en un campo `aviso` en vez de inventar.
-- Prompts de imagen en ingles, concretos y visuales, coherentes con `estilo`, siempre "no text, no letters". Vertical.
+- `POST /v1/text-to-speech/{voice_id}/with-timestamps`: audio y tiempos por caracter en una llamada; las palabras se reconstruyen de ahi (una palabra acaba en su ultima letra).
+- Los silencios de mas de `[voz] pausa_max_s` (0,2 s) se recortan con `silencedetect` + `atrim`/`concat`, y los tiempos se desplazan con los mismos tramos.
 
-### 2. Voz (ElevenLabs por API)
+### 3. Subtitulos (palabras.json)
 
-- `POST https://api.elevenlabs.io/v1/text-to-speech/{voice_id}` con cabecera `xi-api-key`. Modelo y `voice_id` en config; clave en `.env`.
-- El texto es la union de `escenas[].texto`.
-- Despues, mide la duracion con ffprobe. Si supera `duracion_max_s` (por defecto 40), acelera con `atempo` hasta un maximo de 1,15x. Si aun asi no cabe, avisa (o vuelve al paso 1 pidiendo un guion mas corto, segun config).
-- Opcional para mas adelante: el endpoint `/with-timestamps` de ElevenLabs da alineacion exacta por caracter y podria sustituir a Whisper. **No lo implementes ahora**, solo deja la interfaz preparada.
+- Con la voz generada, los tiempos son los de la voz.
+- Con voz manual, un alineador (`[subtitulos] proveedor`): `elevenlabs` (forced alignment, la clave necesita el permiso `forced_alignment`) o `proporcional` (local: reparte por caracteres sobre los tramos con voz). El texto siempre es el del guion.
 
-### 3. Subtitulos (Whisper en GPU)
+### 4. Personaje e imagenes (OpenRouter, Nano Banana 2)
 
-- `openai-whisper` con el modelo `turbo`, `language="es"`, `word_timestamps=True`, en CUDA (tal como en `legacy/subtitulos.py`).
-- Genera `palabras.json` y `subs.ass`: grupos de 3 palabras, la activa en amarillo y un 12 % mas grande, MAYUSCULAS, fuente configurable.
-- **Mejora:** corrige la ortografia de los subtitulos con el texto del guion (Whisper puede escribir mal una palabra; los tiempos salen de Whisper y el texto del guion). Basta con una alineacion sencilla con `difflib.SequenceMatcher`.
+- `google/gemini-3.1-flash-image`, 9:16, coste real de `usage.cost`.
+- Retrato del protagonista (`personaje.png`) sobre fondo gris liso; va de referencia en las frases con personaje.
+- Coherencia de escenario y color: la imagen anterior del mismo `lugar` tambien va de referencia. Se genera por oleadas (primero las que no dependen de otra pendiente), en paralelo dentro de cada una.
+- Se recortan los marcos uniformes blancos o negros.
+- Revision: Opus ve una hoja numerada y manda rehacer, una vez, las nuevas con anatomia deforme, texto, otro personaje, otro sitio o que no cuentan su frase; ademas dice en que franja de la imagen 1 no tapa el titular. Todo queda en `revision.json`.
 
-### 4. Imagenes (OpenRouter)
+### 5. Animacion (OpenRouter, Grok Imagine Lite)
 
-- Igual que `legacy/imagenes.py`: modelo configurable (por defecto `google/gemini-2.5-flash-image`), `modalities: ["image","text"]`, `image_config.aspect_ratio: "9:16"`, prompt de escena + estilo.
-- **4 peticiones en paralelo**, reintentos con backoff ante 429/5xx, y guardado con la extension correcta (png o jpg).
-- Si una imagen falla tras los reintentos, el pipeline para con un error claro y se puede reanudar.
+- `POST /api/v1/videos` con la imagen como `first_frame`, `x-ai/grok-imagine-video-1.5-lite` a 720p, sin audio; sondeo de `polling_url` y descarga con la clave (solo a `openrouter.ai`).
+- Duracion: la de la frase redondeada hacia arriba (minimo 2 s). Huella por frase (imagen, accion, modelo); un clip se reutiliza mientras dure lo bastante.
 
-### 5. Montaje (motor propio + ffmpeg)
+### 6. Montaje (Remotion + ffmpeg)
 
-Parte de `legacy/montaje.py` (zoompan alterno, concat, subtitulos quemados, loudnorm a -14 LUFS, musica opcional) con estas mejoras:
-
-- **Escenas largas:** ningun plano dura mas de `plano_max_s` (3 s): una escena mas larga se parte en planos que continuan el mismo movimiento de camara sin saltos (mismo encuadre, el recorrido sigue donde lo dejo el plano anterior). Cambiar el zoom o el encuadre entre planos de la misma imagen se ve como un salto, no como un corte.
-- **Motor de render propio** (`render.py`, OpenCV con interpolacion bilineal) en lugar de zoompan: precision subpixel, sin el temblor de ~1 px de los paneos lentos y del golpe de zoom.
-- **Parallax** (`[montaje] movimiento = "parallax"`, por defecto): un mapa de profundidad por imagen (paso `profundidad`, Depth Anything V2 small en GPU) desplaza cada pixel en proporcion a su profundidad (`[parallax] amplitud`), con sobreescalado para no ver bordes y el mapa suavizado en los contornos. Mapa casi uniforme: esa escena va con movimiento plano. `movimiento = "plano"` no calcula mapas.
-- **Clips por plano** cacheados por huella (`clips/`), con parametros identicos para concatenarlos sin recodificar; golpe de zoom, subtitulos, barra, titular y audio van en una pasada final sobre el video concatenado.
-- Musica opcional: si existe `assets/musica/*.mp3`, elige una (o la indicada con `--musica`) y la mezcla a volumen bajo.
-- Codificacion `libx264 -preset veryfast -crf 20`, con `h264_nvenc` como opcion en config.
+- `remotion/src/Reel.tsx`, 1080x1920 a 30 fps: un plano por frase; los fijos de mas de `plano_max_s` (3 s) se parten en cortes de la misma imagen (abierto/cerrado) con Ken Burns suave; los clips animados con un acercamiento leve.
+- Subtitulos con `@remotion/captions`, por frase (nunca cruzan de una a otra), palabra activa en color.
+- Titular en la franja libre de caras: la de la revision si es de la imagen 1 actual; si no, la de menos detalle (bordes).
+- Golpe de zoom con pop en las palabras `clave`; musica del catalogo por animo (o la tuya) con fundidos.
+- Despues, `loudnorm` a -14 LUFS con ffmpeg.
 
 ## Arquitectura
 
@@ -97,8 +87,8 @@ Objetivo: una base comoda y extensible. Anadir un proveedor, un paso o un format
 
 ### Proveedores intercambiables (todos, no solo el LLM)
 
-- Un `Protocol` por capacidad: `LLMProvider`, `TTSProvider`, `ImageProvider`, `Transcriber`, `DepthEstimator`.
-- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `transcribe/whisper.py`, `depth/depth_anything.py` y, para `--dry-run`, un `fake.py` en cada capacidad.
+- Un `Protocol` por capacidad: `LLMProvider` (con imagen opcional), `TTSProvider` (devuelve tiempos), `ImageProvider`, `Alineador`, `VideoProvider`.
+- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `align/elevenlabs.py`, `align/proporcional.py`, `video/openrouter.py` y, para `--dry-run`, un falso en cada capacidad.
 - Un registro sencillo (diccionario nombre → clase) que resuelve el proveedor a partir de la config. Anadir, por ejemplo, `tts/chatterbox.py` o `images/comfyui.py` debe ser crear un fichero y registrarlo.
 - Los pasos solo hablan con el `Protocol`, nunca con una API concreta.
 - Un cliente HTTP compartido (`httpx`) con timeouts, reintentos con backoff y jitter para 429/5xx, y que no registre nunca cabeceras con claves.
@@ -113,19 +103,20 @@ Objetivo: una base comoda y extensible. Anadir un proveedor, un paso o un format
 
 - Cada paso calcula una huella (hash) de sus entradas reales: los artefactos de los que depende, la parte relevante de la config (modelo, voz, estilo...) y la version de su prompt.
 - La huella se guarda en `meta.json`. Un paso se salta solo si su salida existe **y** su huella coincide. Si cambias la voz en la config, se rehacen la voz, los subtitulos y el montaje, pero no el guion ni las imagenes.
-- Las imagenes llevan huella por escena: editar el prompt de la escena 5 regenera solo esa imagen.
+- Las imagenes y los clips llevan huella por frase: editar la imagen de la frase 5 regenera solo esa imagen (y su clip si se anima).
 
 ### Configuracion por capas, validada
 
 - Orden de precedencia, de menor a mayor: valores por defecto en codigo → `config.toml` → preset de formato → overrides del video (`videos/<carpeta>/config.toml`) → variables de entorno → flags de la CLI.
 - Todo se valida con **pydantic-settings**. Un error de config falla al arrancar con un mensaje claro, no a mitad del pipeline.
-- **Presets de formato** en `formatos/*.toml` (por ejemplo `curiosidad.toml`, `top5.toml`, `historia.toml`): cada uno fija su prompt de guion, duracion, numero de escenas, estilo de subtitulos y estilo visual. Se elige con `--formato`. Asi se crean nuevos tipos de reel sin tocar codigo.
+- **Presets de formato** en `formatos/*.toml` (`curiosidad`, `humor`, `top5`): cada uno fija el tono y un ejemplo de guion (y puede cambiar cualquier otra clave). Se elige con `--formato`.
+- Las claves de versiones anteriores se ignoran con un aviso; cualquier otra desconocida es un error.
 - `reel config` muestra la config final resuelta, indicando de que capa viene cada valor.
 - Los secretos solo en `.env` o en el entorno. Nunca en el TOML, en `meta.json` ni en los logs.
 
 ### Prompts versionados
 
-- Los prompts en `prompts/` con plantillas (Jinja2 o `string.Template`), con las reglas numericas (palabras, escenas) inyectadas desde la config, no escritas a mano.
+- Un solo prompt de guion, `prompts/guion.md` (Jinja2), con el tono, el ejemplo y los animos del catalogo inyectados.
 - `meta.json` guarda el hash del prompt usado, para comparar resultados entre versiones.
 
 ### Observabilidad y costes
@@ -138,7 +129,7 @@ Objetivo: una base comoda y extensible. Anadir un proveedor, un paso o un format
 
 - Tipado completo y `mypy` (o `pyright`) en modo estricto en `src/`.
 - `ruff` para lint y formato, y `pre-commit` con ruff, mypy y pytest rapido.
-- GitHub Actions: lint, tipos y tests con `--dry-run` (sin GPU ni claves).
+- GitHub Actions: lint, tipos, `tsc` de Remotion, tests y `--dry-run` de punta a punta (sin claves).
 - Los tests de proveedores reales van marcados (`@pytest.mark.integration`) y no se ejecutan por defecto.
 
 ## Interfaz
@@ -149,51 +140,46 @@ reel "idea" --revisar             # para tras el guion, abre $EDITOR con guion.j
 reel "idea" --llm openrouter      # elegir backend de guion
 reel "idea" --formato top5        # elegir preset de tipo de reel
 reel config                       # ver la config final y de que capa viene cada valor
-reel --reanudar videos/<carpeta>  # retoma un video a medias
-reel --rehacer imagenes videos/<carpeta>   # regenera un paso y los siguientes
-reel --rehacer imagen:5 videos/<carpeta>   # regenera solo la imagen de la escena 5 y remonta
-reel "idea" --dry-run             # backends falsos: sin APIs ni GPU, para probar el flujo
+reel reanudar [video]             # retoma un video a medias
+reel rehacer [video] imagenes     # regenera un paso y los siguientes
+reel rehacer [video] imagen:5     # regenera solo la imagen de la frase 5 y remonta
+reel "idea" --dry-run             # backends falsos: sin APIs, para probar el flujo
 ```
 
-Al terminar, imprime la ruta del mp4, la duracion, el numero de escenas y el coste estimado.
+Al terminar, imprime la ruta del mp4, la duracion, el numero de frases y el coste.
 
 ## Estructura
 
 ```
 reelgen/
-  pyproject.toml        # uv; entry point "reel"; torch desde el indice cu128
-  config.toml           # valores por defecto del usuario
+  pyproject.toml        # uv; entry point "reel"
+  config.toml           # valores del usuario
   .env.example          # OPENROUTER_API_KEY, ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID
-  formatos/             # presets de tipo de reel (curiosidad.toml, top5.toml...)
-  prompts/              # plantillas de prompt versionadas
+  formatos/             # presets: tono y ejemplo de guion
+  prompts/guion.md      # el prompt del guion
+  remotion/             # composicion Reel (React + Remotion 4)
   src/reelgen/
-    cli.py              # typer
+    cli.py  acciones.py  piezas.py  videos.py
     config.py           # pydantic-settings, capas y presets
-    modelos.py          # pydantic: Guion, Escena, Palabra, Meta
+    modelos.py          # Guion, Frase, Palabra, Revision, Meta
     pipeline.py         # orden de pasos, dependencias, cache por huella, paralelismo
-    errores.py  http.py  log.py  costes.py
-    pasos/              # guion.py voz.py subtitulos.py imagenes.py montaje.py
-    providers/
-      base.py           # Protocols y registro
-      llm/              # claude_cli.py openrouter.py fake.py
-      tts/              # elevenlabs.py fake.py
-      images/           # openrouter.py fake.py
-      transcribe/       # whisper.py fake.py
-  assets/musica/
+    errores.py  http.py  log.py  costes.py  ffmpeg.py  artefactos.py
+    pasos/              # guion voz subtitulos imagenes animacion musica montaje
+    providers/          # base.py y llm/ tts/ images/ align/ video/
+  assets/musica/  assets/sfx/  assets/fuentes/
   tests/
   legacy/               # scripts originales, solo como referencia
   videos/               # en .gitignore
 ```
 
-- Cada video vive en `videos/AAAA-MM-DD-HHMM-<slug>/`: `idea.txt`, `guion.json`, `voz.mp3`, `palabras.json`, `subs.ass`, `img_XX.*`, `reel.mp4`, `meta.json` (modelos usados, tiempos por paso, coste estimado) y `log.txt`.
+- Cada video vive en `videos/AAAA-MM-DD-HHMM-<slug>/`: `idea.txt`, `guion.json`, `personaje.png`, `voz.mp3`, `palabras.json`, `img_NN.*`, `anim_NN.mp4`, `revision.json`, `media/`, `reel.mp4`, `meta.json` (huellas, origenes, costes) y `log.txt`.
 - **Reanudable:** cada paso se salta si su salida ya existe y es valida. Escritura atomica (fichero temporal y luego rename) para no dejar salidas a medias.
-- En `pyproject.toml`, torch y whisper desde el indice de PyTorch cu128 con `[[tool.uv.index]]` explicito y `[tool.uv.sources]`. Tras `uv sync` hay que poder comprobar que `torch.cuda.get_arch_list()` incluye `sm_120`.
 - Instalacion global del comando: `uv tool install -e .` o un alias documentado en el README.
 
 ## Calidad
 
-- Tests con pytest para la logica pura: validacion del guion, mapeo de escenas a tiempos, generacion del ASS, correccion de subtitulos con el guion y division de escenas largas.
-- `--dry-run` con backends falsos (guion fijo, voz sintetica con ffmpeg `sine`, imagenes `testsrc2`, palabras repartidas uniformemente), para validar el flujo completo sin gastar.
+- Tests con pytest para la logica pura: validacion del guion, recorte de pausas y tiempos, cortes por frase, referencias de lugar, franja del titular, division de planos largos y reutilizacion de clips.
+- `--dry-run` con backends falsos (guion fijo, voz `sine` con tiempos uniformes, imagenes `testsrc2`, clips con zoom de ffmpeg, revision vacia) y el montaje real en Remotion. En los tests, Remotion se sustituye por un mp4 negro salvo en los marcados `integration`.
 - Logs legibles por paso. Errores con mensaje accionable ("Falta ELEVENLABS_API_KEY en .env").
 - README: instalacion, configuracion de claves, ejemplos de uso y como cambiar la voz o el prompt del guion.
 
@@ -205,10 +191,10 @@ Prioridad: un video es el montaje de sus piezas (guion, voz, imagenes, musica). 
 
 - Cada pieza tiene un **origen**: `generado`, `manual` (la aporta el usuario) o `fijado` (generada, pero congelada).
 - `manual` y `fijado` se tratan como **entradas**: su huella es su contenido y el pipeline no las regenera ni sobrescribe nunca, aunque cambie lo que las generaria. Los dependientes si se recalculan. Si el fichero de una pieza manual/fijada desaparece, el pipeline falla con un error accionable en vez de regenerarla en silencio.
-- Piezas: `guion`, `voz`, `imagen:N` (una por escena) y `musica`. El origen se guarda en `meta.json` del video (`origen`; ausente = `generado`).
+- Piezas: `guion`, `personaje`, `voz`, `imagen:N` (una por frase) y `musica`. El origen se guarda en `meta.json` del video (`origen`; ausente = `generado`).
 - Los ficheros manuales se copian dentro de la carpeta del video y se convierten con ffmpeg: audio a mp3 (`voz.mp3`, `musica.mp3`) e imagenes a PNG recortadas a 9:16 (recorte centrado, sin reescalar) si hace falta.
-- Si la voz es manual y su transcripcion no coincide con el guion (similitud menor que `subtitulos.umbral_coincidencia`), se avisa y para ese video se desactiva la correccion ortografica: los subtitulos usan el texto de Whisper.
-- La musica es opcional y solo puede ser manual: se mezcla a `montaje.vol_musica`.
+- Si la voz es manual, sus tiempos los saca el alineador (`[subtitulos] proveedor`).
+- La musica manual manda; si no hay, una del catalogo con el animo del guion. Se mezcla a `montaje.vol_musica`.
 
 ### Referencia al video
 
@@ -230,7 +216,7 @@ reel reanudar [video]                # reejecutar con cache
 reel abrir [video]                   # xdg-open del reel.mp4
 ```
 
-- `rehacer` acepta tambien un paso entero (`guion`, `voz`, `subtitulos`, `imagenes`, `montaje`). Con `imagenes` solo se regeneran las de origen `generado`.
+- `rehacer` acepta tambien un paso entero (`guion`, `voz`, `subtitulos`, `imagenes`, `animacion`, `montaje`). Con `imagenes` solo se regeneran las de origen `generado`.
 - Cualquier comando que cambie algo termina reensamblando; si `[cli] abrir_al_terminar = true` (por defecto) y hay terminal, abre el video.
 - Antes de una accion que gasta dinero se muestra que se rehara y el coste estimado. En TTY se pide confirmacion si supera `[cli] confirmar_si_coste_usd` (por defecto 0,20); `--si` no pregunta. Sin TTY no se pregunta.
 - Errores propios en una sola linea en rojo con salida 1; traceback solo con `--debug`.
@@ -255,3 +241,5 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 5. Imagenes en paralelo con reintentos.
 6. Mejoras de montaje (division de escenas, musica) y `--revisar`, `--reanudar` y `--rehacer`.
 7. Tests, README y un video real generado de principio a fin.
+
+Despues vinieron las fases de calidad (ver `PLAN.md`): 0 y 0.5 probaron el flujo nuevo en `scripts/reel2.py`; la 1 lo llevo al pipeline principal y borro el anterior (storyboard, premisas, critico, pulido, edicion, parallax, profundidad, Whisper, plantillas, carteles y ritmo medido).

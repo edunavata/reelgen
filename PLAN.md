@@ -2,6 +2,22 @@
 
 **ESTADO: COMPLETADO.** Fases 1-5 como estaban; 6 y 7 absorbidas en las iteraciones de UX y "mas adictivos": division de escenas en planos (`plano_max_s`), musica con ducking y fundidos, efectos de sonido, preset `top5`, `--hasta`/`reanudar`/`rehacer`, `reel lista`, tests (pytest + marcados integration) y README completo. Un reel real generado de punta a punta.
 
+## Fase 1 de calidad: el flujo de reel2 en el pipeline (hecha, 20 de diciembre de 2026)
+
+Las fases 0 y 0.5 (`scripts/reel2.py`, rama `fase0-calidad`) probaron el flujo nuevo en dos reels. La fase 1 lo lleva a `reel` y borra lo anterior.
+
+- **Pasos:** guion, personaje, voz, subtitulos, imagenes (con revision), animacion y montaje. Fuera: storyboard, premisas, critico, pulido, edicion, profundidad y parallax (`render.py`), Whisper, plantillas de Pillow, carteles ASS, ritmo medido (`estado.json`) y limites de palabras y escenas. Fuera tambien el extra `gpu` y el indice de torch.
+- **Se mantiene:** caché por huella (ahora tambien por clip), fijar/soltar/rehacer/usar, `--revisar` (solo `guion.json`), config por capas, costes, CLI y catalogo de musica.
+- **Arreglos sobre la 0.5:**
+  - Solo se animan las frases que Opus marca con una accion concreta. Las demas usan cortes de la misma imagen (abierto/cerrado) con Ken Burns, aunque duren mas de 3 s.
+  - El titular nunca tapa la cara: va en la franja que dice Opus al revisar la imagen 1 o, si no hay, en la de menos detalle. Los clasificadores Haar no vienen en opencv 5, asi que no hay deteccion local de caras.
+  - Prompt del guion: el final es un remate o giro, nunca una moraleja explicita.
+  - Coherencia de escenario y color: cada frase lleva un `lugar`; la imagen anterior del mismo lugar va de referencia, y se genera por oleadas.
+- **Voz manual:** forced alignment de ElevenLabs. La clave actual no tiene el permiso `forced_alignment` (HTTP 401, comprobado), asi que el error lo dice y propone `[subtitulos] proveedor = "proporcional"`.
+- **Config:** las claves antiguas (`[parallax]`, `guion.premisas`...) se ignoran con un aviso; las demas desconocidas siguen siendo error.
+- **Videos antiguos:** error claro; no se pueden reanudar.
+- **Prueba final:** "por qué se contagian los bostezos": 37,8 s, 8 frases, 4 animadas, 2 imagenes rehechas por la revision (texto en una alfombra). Coste 1,47 USD (imagenes 0,68 + retrato 0,07, clips 0,67, voz 0,05; guion y revision por la suscripcion). Pendiente: el guion se paso de largo (123 palabras para 70-95).
+
 Paro al final de cada fase para que pruebes. No toco nada hasta tu OK.
 
 ## Fases

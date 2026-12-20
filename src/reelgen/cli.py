@@ -19,9 +19,9 @@ from .costes import formatear
 from .errores import ConfigError, ReelgenError
 from .ffmpeg import duracion
 from .modelos import Guion
-from .pasos.montaje import recursos
+from .pasos.montaje import musica
 
-CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "edicion", "imagenes", "profundidad")
+CAPAS_PROVEEDOR = ("guion", "voz", "subtitulos", "imagenes", "animacion")
 
 
 class GrupoPorDefecto(TyperGroup):
@@ -127,7 +127,7 @@ def generar(
     hasta: Annotated[
         str | None,
         typer.Option(
-            help="Parar tras este paso: storyboard, guion, personaje, voz, subtitulos, imagenes, montaje"
+            help="Parar tras este paso: guion, personaje, voz, subtitulos, imagenes, animacion, montaje"
         ),
     ] = None,
     revisar: Annotated[
@@ -176,16 +176,11 @@ def estado(video: Video = None, debug: Debug = False) -> None:
     # primero las piezas (lo que puedes cambiar), al final lo derivado
     for p in (x for x in plan.piezas if x.origen != "derivado"):
         fila(p.pieza, p.origen, p.pendiente, p.motivo)
-    res = recursos(ctx)
+    cancion = musica(ctx, ctx.guion()) if ctx.ruta("guion.json").exists() else None
     if ctx.ruta("musica.mp3").exists():
         t.add_row("musica", "manual", "[green]al dia[/green]")
-    elif res.musica:
-        como = (
-            f"elegida: {res.musica.name}, {res.motivo}"
-            if res.motivo
-            else f"aleatoria: {res.musica.name}"
-        )
-        t.add_row("musica", "generado", f"[green]al dia[/green] ({como})")
+    elif cancion:
+        t.add_row("musica", "catalogo", f"[green]al dia[/green] ({cancion.name})")
     else:
         t.add_row("musica", "[dim]—[/dim]", "[dim]sin musica[/dim]")
     for p in (x for x in plan.piezas if x.origen == "derivado"):
@@ -273,9 +268,7 @@ def _aplicar(ctx: Any, si: bool) -> None:
 def usar(
     args: Annotated[
         list[str] | None,
-        typer.Argument(
-            metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | personaje | musica | edicion"
-        ),
+        typer.Argument(metavar="[VIDEO] PIEZA ARCHIVO", help="voz | imagen:N | personaje | musica"),
     ] = None,
     si: Si = False,
     debug: Debug = False,
@@ -301,16 +294,14 @@ def fijar(
         list[str] | None,
         typer.Argument(
             metavar="[VIDEO] PIEZA",
-            help="storyboard | guion | personaje | voz | edicion | imagen:N",
+            help="guion | personaje | voz | imagen:N",
         ),
     ] = None,
     si: Si = False,
     debug: Debug = False,
 ) -> None:
     """Congela una pieza generada: no se vuelve a regenerar."""
-    video, (pieza,) = _video_y(
-        args, n=1, que="fijar [video] storyboard|guion|personaje|voz|imagen:N"
-    )
+    video, (pieza,) = _video_y(args, n=1, que="fijar [video] guion|personaje|voz|imagen:N")
     ctx = acciones.abrir_contexto(video)
     consola.print(piezas.fijar(ctx.carpeta, ctx.meta, piezas.parsear(pieza)))
     _aplicar(ctx, si)
@@ -337,7 +328,7 @@ def rehacer(
         list[str] | None,
         typer.Argument(
             metavar="[VIDEO] PIEZA",
-            help="storyboard | guion | personaje | voz | imagen:N | imagenes | subtitulos | montaje",
+            help="guion | personaje | voz | imagen:N | imagenes | animacion | subtitulos | montaje",
         ),
     ] = None,
     si: Si = False,

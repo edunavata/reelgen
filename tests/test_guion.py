@@ -4,16 +4,14 @@ from pathlib import Path
 
 import pytest
 
-from reelgen.config import Config, GuionCfg, Secretos
+from reelgen.config import Config, Secretos, cargar
 from reelgen.costes import Coste
-from reelgen.errores import ValidationError
-from reelgen.pasos.base import Contexto
-from reelgen.pasos.guion import PasoGuion, escribir_guion, parsear, pedir_guion, pulir
+from reelgen.errores import ConfigError, ProviderError
+from reelgen.pasos.base import Contexto, leer_guion
+from reelgen.pasos.guion import PasoGuion, parsear, prompt_sistema
 from reelgen.providers.base import Completado
 from reelgen.providers.llm.claude_cli import ClaudeCLI
 from reelgen.providers.llm.fake import FakeLLM
-
-LOG = logging.getLogger("t")
 
 
 class Guionista:
@@ -25,7 +23,7 @@ class Guionista:
         self.respuestas = list(respuestas)
         self.usuarios: list[str] = []
 
-    def completar(self, sistema: str, usuario: str) -> Completado:
+    def completar(self, sistema: str, usuario: str, imagen: Path | None = None) -> Completado:
         self.usuarios.append(usuario)
         return Completado(texto=self.respuestas.pop(0), coste=Coste(usd=0.01))
 
@@ -36,87 +34,61 @@ def valido() -> str:
 
 def corto() -> str:
     g = json.loads(valido())
-    g["escenas"] = g["escenas"][:4]
+    g["frases"] = g["frases"][:2]
     return json.dumps(g)
 
 
+def ctx_con(tmp_path: Path, llm: object, cfg: Config | None = None) -> Contexto:
+    (tmp_path / "idea.txt").write_text("mi idea\n")
+    ctx = Contexto(cfg=cfg or Config(), secretos=Secretos(), carpeta=tmp_path,
+                   log=logging.getLogger("t"))  # fmt: skip
+    ctx._proveedores[("llm", "claude")] = llm
+    return ctx
+
+
 def test_parsear_tolera_vallas_de_codigo() -> None:
-    assert parsear("```json\n" + valido() + "\n```").gancho.startswith("¿Sabías")
+    g, errores = parsear("```json\n" + valido() + "\n```")
+    assert g and not errores and g.frases[0].texto.startswith("¿Sabías")
 
 
 @pytest.mark.parametrize("basura", ["sin json", '{"titulo": "x"}', "{no es json}"])
 def test_parsear_rechaza(basura: str) -> None:
-    with pytest.raises(ValidationError):
-        parsear(basura)
+    g, errores = parsear(basura)
+    assert g is None and errores
 
 
-def test_reintenta_pasando_los_errores_concretos(cfg: Config) -> None:
+def test_reintenta_pasando_los_errores_concretos(tmp_path: Path) -> None:
     llm = Guionista(corto(), valido())
-    g, coste = pedir_guion(llm, "sistema", "mi idea", cfg.guion, LOG)  # type: ignore[arg-type]
-    assert len(g.escenas) == 10 and len(llm.usuarios) == 2
-    assert llm.usuarios[0] == "mi idea"
-    assert "tienes 4 escenas, debe haber entre 9 y 12" in llm.usuarios[1]
-    assert "palabras en total" in llm.usuarios[1] and "mi idea" in llm.usuarios[1]
-    assert coste.usd == pytest.approx(0.02)
+    coste = PasoGuion().run(ctx_con(tmp_path, llm))
+    assert len(llm.usuarios) == 2 and llm.usuarios[0] == "mi idea"
+    assert "tienes 2 frases, debe haber entre 3 y 14" in llm.usuarios[1]
+    assert coste.usd == pytest.approx(0.02) and leer_guion(tmp_path / "guion.json").frases
 
 
-def test_json_invalido_tambien_se_reintenta(cfg: Config) -> None:
-    llm = Guionista("lo siento, no puedo", valido())
-    g, _ = pedir_guion(llm, "s", "idea", cfg.guion, LOG)  # type: ignore[arg-type]
-    assert g.titulo and "no contiene JSON" in llm.usuarios[1]
+def test_agota_reintentos(tmp_path: Path) -> None:
+    cfg = Config(guion={"reintentos": 1})  # type: ignore[arg-type]
+    with pytest.raises(ProviderError, match="tras 2 intentos"):
+        PasoGuion().run(ctx_con(tmp_path, Guionista(corto(), corto()), cfg))
 
 
-def test_agota_reintentos(cfg: Config) -> None:
-    llm = Guionista(corto(), corto(), corto())
-    with pytest.raises(ValidationError, match="tras 3 intentos") as e:
-        pedir_guion(llm, "s", "idea", cfg.guion, LOG)  # type: ignore[arg-type]
-    assert len(llm.usuarios) == 3 and e.value.errores
+def test_prompt_remate_sin_moraleja_lugar_y_animacion_concreta(tmp_path: Path) -> None:
+    ctx = ctx_con(tmp_path, None)
+    p = prompt_sistema(ctx)
+    assert "Nunca una moraleja explícita" in p and '"lugar"' in p
+    assert "acción física concreta" in p and "aunque la frase sea larga" in p
+    assert "{{" not in p and ctx.cfg.guion.tono in p
 
 
-def test_reintentos_configurables() -> None:
-    llm = Guionista(corto())
-    with pytest.raises(ValidationError, match="tras 1 intentos"):
-        pedir_guion(llm, "s", "idea", GuionCfg(reintentos=0), LOG)  # type: ignore[arg-type]
+@pytest.mark.parametrize("formato", ["curiosidad", "humor", "top5"])
+def test_cada_formato_trae_su_tono_y_ejemplo(formato: str) -> None:
+    g = cargar(cli={"formato": formato}).cfg.guion
+    assert g.prompt == "guion.md" and len(g.tono) > 40 and len(g.ejemplo) > 200
 
 
-def ctx_con(tmp_path: Path, llm: Guionista, **guion: object) -> Contexto:
-    (tmp_path / "idea.txt").write_text("idea")
-    c = Contexto(
-        # un solo intento: estos tests son del paso, no de las etapas (premisas, mejor de N...)
-        cfg=Config(guion=GuionCfg(**({"premisas": 0, "candidatos": 1, "pulido": False} | guion))),  # type: ignore[arg-type]
-        secretos=Secretos(),
-        carpeta=tmp_path,
-        log=LOG,
-    )
-    c._proveedores[("llm", "claude")] = llm
-    return c
-
-
-def con_aviso() -> str:
-    g = json.loads(valido())
-    g["aviso"] = "La idea es subjetiva."
-    return json.dumps(g)
-
-
-def test_aviso_no_interactivo_para_por_defecto(tmp_path: Path) -> None:
-    ctx = ctx_con(tmp_path, Guionista(con_aviso()))
-    with pytest.raises(ValidationError, match="La idea es subjetiva"):
-        PasoGuion().run(ctx)
-    assert not (tmp_path / "guion.json").exists()  # sin salida: no se salta al reanudar
-
-
-def test_aviso_continuar_configurable(tmp_path: Path) -> None:
-    ctx = ctx_con(tmp_path, Guionista(con_aviso()), si_aviso="continuar")
-    PasoGuion().run(ctx)
-    assert json.loads((tmp_path / "guion.json").read_text())["aviso"] == "La idea es subjetiva."
-
-
-def test_aviso_interactivo_pregunta(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    ctx = ctx_con(tmp_path, Guionista(con_aviso()))
-    ctx.interactivo = True
-    monkeypatch.setattr("reelgen.pasos.guion.Confirm.ask", lambda *a, **k: True)
-    PasoGuion().run(ctx)
-    assert (tmp_path / "guion.json").exists()
+def test_video_de_la_version_anterior_da_error_claro(tmp_path: Path) -> None:
+    (tmp_path / "guion.json").write_text(json.dumps({"titulo": "x", "escenas": []}))
+    with pytest.raises(ConfigError, match="version anterior.*Crea uno nuevo"):
+        leer_guion(tmp_path / "guion.json")
 
 
 def test_claude_cli_parsea_el_json_de_salida() -> None:
@@ -126,8 +98,6 @@ def test_claude_cli_parsea_el_json_de_salida() -> None:
 
 
 def test_claude_cli_errores_accionables() -> None:
-    from reelgen.errores import ProviderError
-
     with pytest.raises(ProviderError, match="no devolvio JSON .codigo 1.: Not logged in"):
         ClaudeCLI.parsear(1, "", "Not logged in")
     with pytest.raises(ProviderError, match="fallo: limite"):
@@ -141,118 +111,25 @@ def test_claude_cli_comando_aislado(cfg: Config) -> None:
     assert cmd[cmd.index("--system-prompt") + 1] == "SISTEMA" and "--bare" not in cmd
 
 
-# --- etapas: premisas, mejor de N, critico y pulido ---------------------------------------------
-
-
-class Etapas:
-    """LLM que responde segun la etapa (`tarea` del JSON de entrada); los guiones, en orden."""
-
-    nombre = "etapas"
-
-    def __init__(self, guiones: list[str], **por_tarea: str) -> None:
-        self.guiones, self.por_tarea = list(guiones), por_tarea
-        self.pedidos: list[str] = []
-        self.lock = __import__("threading").Lock()
-
-    def completar(self, sistema: str, usuario: str) -> Completado:
-        with self.lock:
-            self.pedidos.append(usuario)
-            if usuario.startswith("{"):
-                tarea = json.loads(usuario)["tarea"]
-                if tarea in self.por_tarea:
-                    return Completado(texto=self.por_tarea[tarea])
-                return FakeLLM().completar(sistema, usuario)
-            return Completado(texto=self.guiones.pop(0) if self.guiones else valido())
-
-
-def con_titulo(t: str) -> str:
-    g = json.loads(valido())
-    g["titulo"] = t
-    return json.dumps(g)
-
-
-def test_premisas_mejor_de_n_y_pulido_con_el_llm_falso(tmp_path: Path) -> None:
-    (tmp_path / "idea.txt").write_text("los pulpos")
-    ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=LOG)
-    llm = Etapas([con_titulo("uno"), con_titulo("dos"), con_titulo("tres")])
-    ctx._proveedores[("llm", "claude")] = llm
-    PasoGuion().run(ctx)
-    tareas = [json.loads(u)["tarea"] if u.startswith("{") else "guion" for u in llm.pedidos]
-    assert tareas == ["premisas", "guion", "guion", "guion", "critica", "pulido"]
-    assert all("Premisa: angulo 1 de la idea" in u for u in llm.pedidos if not u.startswith("{"))
-    premisas = json.loads((tmp_path / "premisas.json").read_text())
-    assert len(premisas["premisas"]) == 8 and premisas["motivo"]
-    cand = json.loads((tmp_path / "candidatos.json").read_text())
-    assert cand["elegido"] == 3 and len(cand["candidatos"]) == 3  # el falso prefiere el ultimo
-    assert [c["puntuacion"]["total"] for c in cand["candidatos"]] == [42, 49, 56]  # 7 criterios
-    elegido = cand["candidatos"][2]["guion"]["titulo"]
-    assert json.loads((tmp_path / "guion.json").read_text())["titulo"] == elegido
-
-
-def test_si_fallan_las_etapas_sigue_sin_ellas(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_claude_cli_con_imagen_la_manda_en_el_mensaje(
+    cfg: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "idea.txt").write_text("idea")
-    ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=LOG)
-    roto = Etapas([con_titulo("a"), con_titulo("b"), con_titulo("c")],
-                  premisas="no se", critica="{}", pulido=corto())  # fmt: skip
-    ctx._proveedores[("llm", "claude")] = roto
-    with caplog.at_level(logging.WARNING):
-        PasoGuion().run(ctx)
-    g = json.loads((tmp_path / "guion.json").read_text())
-    assert g["titulo"] == "a" and len(g["escenas"]) == 10  # el primero y sin pulir
-    assert not (tmp_path / "premisas.json").exists()
-    log = caplog.text
-    assert "sin premisas" in log and "el critico fallo" in log and "el pulido no vale" in log
+    vistos: list[tuple[list[str], str]] = []
 
+    class R:
+        returncode, stderr = 0, ""
+        stdout = '{"type":"system"}\n' + json.dumps({"type": "result", "result": "ok",
+                                                      "is_error": False}) + "\n"  # fmt: skip
 
-def test_sin_candidatos_validos_un_solo_intento(tmp_path: Path) -> None:
-    class SoloSinPremisa(Etapas):  # los candidatos (con premisa) nunca cumplen las reglas
-        def completar(self, sistema: str, usuario: str) -> Completado:
-            if "Premisa:" in usuario:
-                with self.lock:
-                    self.pedidos.append(usuario)
-                return Completado(texto=corto())
-            return super().completar(sistema, usuario)
+    def run(cmd: list[str], input: str, **_: object) -> R:
+        vistos.append((cmd, input))
+        return R()
 
-    llm = SoloSinPremisa([])
-    g, _ = escribir_guion(llm, "s", "mi idea", GuionCfg(), LOG, None)  # type: ignore[arg-type]
-    assert len(g.escenas) == 10 and llm.pedidos[-1] == "mi idea"  # respaldo: lo de siempre
-    assert sum("Premisa:" in u for u in llm.pedidos) == 9  # 3 candidatos x 3 intentos
-
-
-def test_el_pulido_no_cambia_imagenes_ni_estructura() -> None:
-    g = parsear(valido())
-    pulido = json.loads(valido())
-    pulido["escenas"][0]["prompt"] = "otra imagen"
-    pulido["estilo"] = "otro estilo"
-    pulido["escenas"][-1]["texto"] = "Asi que si: tres corazones."
-    pulido["escenas"][-1]["enfasis"] = ["corazones"]
-    nuevo, _ = pulir(Etapas([], pulido=json.dumps(pulido)), "r", g, GuionCfg(), None)  # type: ignore[arg-type]
-    assert nuevo.escenas[-1].texto == "Asi que si: tres corazones."
-    assert nuevo.escenas[0].prompt == g.escenas[0].prompt and nuevo.estilo == g.estilo
-    menos = json.loads(valido())
-    menos["escenas"] = menos["escenas"][:-1]
-    with pytest.raises(ValidationError, match="numero de escenas"):
-        pulir(Etapas([], pulido=json.dumps(menos)), "r", g, GuionCfg(), None)  # type: ignore[arg-type]
-
-
-def test_una_sola_etapa_es_lo_de_siempre() -> None:
-    llm = Etapas([valido()])
-    escribir_guion(llm, "s", "idea", GuionCfg(premisas=0, candidatos=1, pulido=False), LOG, None)  # type: ignore[arg-type]
-    assert llm.pedidos == ["idea"]
-
-
-def test_prompt_con_etiquetas_de_emocion_solo_con_eleven_v3(tmp_path: Path) -> None:
-    from reelgen.config import VozCfg
-    from reelgen.pasos.guion import render_prompt
-
-    for formato in ("curiosidad.md", "humor.md", "top5.md"):
-
-        def con(modelo: str, formato: str = formato) -> str:
-            cfg = Config(guion=GuionCfg(prompt=formato), voz=VozCfg(modelo=modelo))  # type: ignore[arg-type]
-            return render_prompt(Contexto(cfg=cfg, secretos=Secretos(), carpeta=tmp_path, log=LOG))
-
-        v3, v2 = con("eleven_v3"), con("eleven_multilingual_v2")
-        assert '"emocion"' in v3 and '"emocion"' not in v2, formato
-        assert "Escribe para el oido" in v2 and "puntos suspensivos" in v2, formato
+    monkeypatch.setattr("reelgen.providers.llm.claude_cli.subprocess.run", run)
+    (tmp_path / "h.png").write_bytes(b"png")
+    assert ClaudeCLI(cfg=cfg).completar("S", "mira", tmp_path / "h.png").texto == "ok"
+    cmd, entrada = vistos[0]
+    assert cmd[cmd.index("--input-format") + 1] == "stream-json"
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    contenido = json.loads(entrada)["message"]["content"]
+    assert contenido[0]["type"] == "image" and contenido[1] == {"type": "text", "text": "mira"}

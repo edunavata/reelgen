@@ -5,11 +5,13 @@ inyectarian estilos ajenos al guion): se ejecuta desde una carpeta neutra y solo
 de proyecto. `--bare` no sirve aqui porque desactiva el login por suscripcion.
 """
 
+import base64
 import json
 import re
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 from typing import Any
 
 from ...config import Config
@@ -39,16 +41,29 @@ class ClaudeCLI:
             "--no-session-persistence", "--system-prompt", sistema,
         ]  # fmt: skip
 
-    def completar(self, sistema: str, usuario: str) -> Completado:
+    def completar(self, sistema: str, usuario: str, imagen: Path | None = None) -> Completado:
+        cmd, entrada = self.comando(sistema), usuario
+        if imagen is not None:  # con --tools "" no puede leer ficheros: la imagen va en el mensaje
+            cmd[cmd.index("--output-format") + 1] = "stream-json"
+            cmd += ["--input-format", "stream-json", "--verbose"]
+            datos = base64.b64encode(imagen.read_bytes()).decode()
+            entrada = json.dumps({"type": "user", "message": {"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                             "data": datos}},
+                {"type": "text", "text": usuario}]}}) + "\n"  # fmt: skip
         with tempfile.TemporaryDirectory(prefix="reelgen-claude-") as neutra:
             try:
                 r = subprocess.run(
-                    self.comando(sistema), input=usuario, capture_output=True, text=True,
+                    cmd, input=entrada, capture_output=True, text=True,
                     cwd=neutra, timeout=TIMEOUT_S,
                 )  # fmt: skip
             except subprocess.TimeoutExpired as e:
                 raise ProviderError(f"`claude -p` no respondio en {TIMEOUT_S} s") from e
-        return self.parsear(r.returncode, r.stdout, r.stderr)
+        salida = r.stdout
+        if imagen is not None:  # stream-json: una linea por evento; el resultado es la ultima
+            lineas = [x for x in salida.splitlines() if '"type":"result"' in x.replace(" ", "")]
+            salida = lineas[-1] if lineas else salida
+        return self.parsear(r.returncode, salida, r.stderr)
 
     @staticmethod
     def parsear(codigo: int, salida: str, err: str = "") -> Completado:

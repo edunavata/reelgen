@@ -10,7 +10,14 @@ jobs:
           enable-cache: true
       - name: ffmpeg
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      # Sin el extra `gpu`: no baja torch ni whisper. Sin GPU ni claves, solo se usa --dry-run.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: remotion/package-lock.json
+      # el montaje renderiza con Remotion; sin claves, solo se usa --dry-run
+      - run: npm ci --prefix remotion
+      - run: npx --prefix remotion tsc --noEmit -p remotion
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .

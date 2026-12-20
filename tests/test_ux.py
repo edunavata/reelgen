@@ -11,15 +11,14 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+from conftest import render_rapido
 from reelgen import acciones, piezas, pipeline, videos
 from reelgen.cli import app
 from reelgen.config import Config, Secretos, cargar
-from reelgen.costes import Coste
 from reelgen.errores import ConfigError
-from reelgen.modelos import Meta, Palabra
+from reelgen.modelos import Meta
+from reelgen.pasos import montaje
 from reelgen.pasos.base import Contexto
-from reelgen.pasos.subtitulos import PasoSubtitulos, coincidencia
-from reelgen.providers.base import Transcripcion
 
 runner = CliRunner()
 RAIZ = Path(__file__).resolve().parents[1]
@@ -29,11 +28,12 @@ RAIZ = Path(__file__).resolve().parents[1]
 def base(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Un home con un video dry-run ya generado; cada test trabaja sobre una copia."""
     home = tmp_path_factory.mktemp("base")
-    for d in ("formatos", "prompts"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(RAIZ / d, home / d)
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("REELGEN_HOME", str(home))
         mp.setattr(acciones, "es_tty", lambda: False)
+        mp.setattr(montaje, "renderizar", render_rapido)  # fixture de modulo: fuera del autouse
         r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run"])
         assert r.exit_code == 0, r.output
     return home
@@ -137,7 +137,7 @@ def test_pieza_fijada_no_se_regenera_aunque_cambie_lo_que_la_genera(home: Path) 
         }
     )
     g = json.loads((video(home) / "guion.json").read_text())
-    g["escenas"][2]["prompt"] += " de noche"
+    g["frases"][2]["imagen"] += " at night"
     (video(home) / "guion.json").write_text(json.dumps(g))
 
     ctx = pipeline.contexto(video(home), cfg, Secretos(), False, False)
@@ -156,9 +156,10 @@ def test_dependientes_se_recalculan_con_el_contenido_de_la_pieza_fijada(home: Pa
     assert not pipeline.calcular_plan(ctx).pasos  # todo al dia
     (video(home) / "img_02.png").write_bytes(b"otra imagen")  # el usuario la cambia por fuera
     plan = pipeline.calcular_plan(ctx)
-    # la imagen manual no se regenera; su mapa de profundidad y el montaje dependen de su contenido
-    assert plan.pasos == ["profundidad", "montaje"]
-    assert [p.pieza for p in plan.pendientes()] == ["profundidad", "montaje"]
+    # la imagen manual no se regenera; su animacion (la frase 2 se anima) y el montaje dependen
+    # de su contenido
+    assert plan.pasos == ["animacion", "montaje"]
+    assert [p.pieza for p in plan.pendientes()] == ["animacion", "montaje"]
 
 
 def test_pieza_manual_sin_fichero_falla_con_error_accionable(home: Path) -> None:
@@ -178,8 +179,7 @@ def test_guion_fijado_no_llama_al_llm(home: Path) -> None:
     ctx = contexto_fake(home)
     ctx.meta.origen["guion"] = "fijado"
     (video(home) / "idea.txt").write_text("una idea completamente distinta\n")
-    # el storyboard se rehace con la idea nueva, pero el guion fijado no se toca
-    assert pipeline.ejecutar(ctx, hasta="guion") == {"storyboard": "hecho", "guion": "fijado"}
+    assert pipeline.ejecutar(ctx, hasta="guion") == {"guion": "fijado"}
 
 
 # --- conversiones de ficheros manuales --------------------------------------------------------
@@ -221,55 +221,8 @@ def test_audio_manual_se_convierte_a_mp3(home: Path, tmp_path: Path) -> None:
     assert m.origen == {"voz": "manual"}
     with pytest.raises(ConfigError, match="No existe el fichero"):
         piezas.guardar_manual(v, m, "musica", tmp_path / "nada.mp3")
-    with pytest.raises(ConfigError, match="tiene 10 escenas"):
+    with pytest.raises(ConfigError, match="tiene 7 frases"):
         piezas.guardar_manual(v, m, "imagen:99", wav)
-
-
-# --- voz manual que no coincide con el guion -------------------------------------------------
-
-
-class Otra:
-    nombre = "otra"
-
-    def __init__(self, palabras: str) -> None:
-        self.palabras = palabras
-
-    def transcribir(self, audio: Path, idioma: str, pista: str | None = None) -> Transcripcion:
-        ws = self.palabras.split()
-        return Transcripcion(
-            palabras=[Palabra(w=w, ini=i * 0.4, fin=i * 0.4 + 0.3) for i, w in enumerate(ws)],
-            coste=Coste(),
-        )
-
-
-def subtitulos_con(home: Path, palabras: str, origen: str) -> list[str]:
-    ctx = contexto_fake(home)
-    ctx.meta.origen["voz"] = origen  # type: ignore[assignment]
-    ctx._proveedores[("transcribe", "fake")] = Otra(palabras)
-    PasoSubtitulos().run(ctx)
-    return [p["w"] for p in json.loads((video(home) / "palabras.json").read_text())]
-
-
-def test_voz_manual_distinta_desactiva_la_correccion(
-    home: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    ws = subtitulos_con(home, "hola esto es una narracion totalmente distinta del guion", "manual")
-    assert ws[:3] == ["hola", "esto", "es"]  # texto de Whisper, sin corregir
-    assert "no coincide con el guion" in " ".join(capsys.readouterr().out.split())
-
-
-def test_voz_manual_parecida_si_se_corrige(home: Path) -> None:
-    texto = json.loads((video(home) / "guion.json").read_text())["escenas"]
-    narracion = " ".join(e["texto"] for e in texto).lower().replace("oxígeno", "oxigeno")
-    ws = subtitulos_con(home, narracion, "manual")
-    assert any(w.startswith("oxígeno") for w in ws)  # corregido con el texto del guion
-
-
-def test_coincidencia() -> None:
-    p = [Palabra(w=w, ini=0, fin=0) for w in "el pulpo nada".split()]
-    assert (
-        coincidencia(p, "El pulpo nada.") == 1.0 and coincidencia(p, "otra cosa muy distinta") < 0.3
-    )
 
 
 # --- plan y costes ---------------------------------------------------------------------------
@@ -280,12 +233,14 @@ def test_coste_estimado_con_proveedores_reales(tmp_path: Path) -> None:
     ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
     plan = pipeline.calcular_plan(ctx)
     assert plan.pasos == [
-        "storyboard", "guion", "personaje", "voz", "subtitulos", "edicion", "imagenes",
-        "profundidad", "montaje",
+        "guion", "personaje", "voz", "subtitulos", "imagenes", "animacion", "montaje",
     ]  # fmt: skip
-    # voz: 27,5 s (media de 25-30) * 2,9 pal/s * 6,3 car/pal = 502 car * 0,18/1000;
-    # imagenes: 10 escenas + el retrato del personaje, a 0,039
-    assert plan.coste_usd == pytest.approx(502 * 0.18 / 1000 + 11 * 0.039, rel=0.02)
+    p = Config().precios
+    # voz: ~520 caracteres; imagenes: 8 frases (+25 % de revision) y el retrato; animacion: 3
+    # clips de 4 s
+    esperado = (520 / 1000 * p.tts_usd_por_1k_caracteres + 8 * p.imagen_usd * 1.25
+                + p.imagen_usd + 12 * p.video_usd_por_s)  # fmt: skip
+    assert plan.coste_usd == pytest.approx(esperado, rel=0.02)
     assert plan.coste_usd > Config().cli.confirmar_si_coste_usd
 
 
@@ -313,7 +268,16 @@ def test_confirmar_coste(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_estado_tabla_y_coste(home: Path) -> None:
     r = runner.invoke(app, ["estado"])
     assert r.exit_code == 0, r.output
-    for pieza in ("guion", "voz", "imagen:1", "imagen:10", "subtitulos", "montaje", "musica"):
+    for pieza in (
+        "guion",
+        "voz",
+        "imagen:1",
+        "imagen:7",
+        "animacion",
+        "subtitulos",
+        "montaje",
+        "musica",
+    ):
         assert pieza in r.output
     assert "se rehara" not in r.output and "Coste estimado de lo pendiente: ~0.000 USD" in r.output
 
@@ -365,7 +329,7 @@ def test_texto_copia_con_wl_copy(home: Path, monkeypatch: pytest.MonkeyPatch) ->
     )
     r = runner.invoke(app, ["texto"])
     guion = json.loads((video(home) / "guion.json").read_text())
-    esperado = " ".join(e["texto"] for e in guion["escenas"])
+    esperado = " ".join(f["texto"] for f in guion["frases"])
     assert r.exit_code == 0 and esperado in r.output
     assert llamadas == [(["/usr/bin/wl-copy"], esperado)]
     monkeypatch.setattr(acciones.shutil, "which", lambda n: None)  # sin wl-copy: solo imprime
@@ -424,37 +388,6 @@ def _mtimes(home: Path, patron: str) -> dict[str, int]:
     return {p.name: p.stat().st_mtime_ns for p in video(home).glob(patron)}
 
 
-def test_profundidad_es_una_pieza_con_huella_por_escena(home: Path, tmp_path: Path) -> None:
-    assert "profundidad" in runner.invoke(app, ["estado"]).output
-    antes = _mtimes(home, "profundidad_*.png")
-    animada = {"05"}  # la escena 5 del storyboard falso se dibuja con su plantilla
-    esperadas = {f"{i:02d}" for i in range(1, 11)} - animada
-    assert len(antes) == 9 and set(meta(home).profundidad) == esperadas
-    ffmpeg(
-        "-f", "lavfi", "-i", "color=c=blue:s=720x1280", "-frames:v", "1", str(tmp_path / "a.png")
-    )
-    ffmpeg("-f", "lavfi", "-i", "color=c=red:s=720x1280", "-frames:v", "1", str(tmp_path / "b.png"))
-    r = runner.invoke(app, ["usar", "imagen:4", str(tmp_path / "a.png")])
-    assert r.exit_code == 0, r.output
-    despues = _mtimes(home, "profundidad_*.png")
-    assert [k for k in antes if despues[k] != antes[k]] == ["profundidad_04.png"]  # solo la suya
-
-    r = runner.invoke(app, ["fijar", "profundidad"])
-    assert r.exit_code == 0 and "profundidad fijada" in r.output, r.output
-    assert runner.invoke(app, ["usar", "imagen:6", str(tmp_path / "b.png")]).exit_code == 0
-    assert _mtimes(home, "profundidad_*.png") == despues  # fijada: no se recalcula
-    assert runner.invoke(app, ["soltar", "profundidad"]).exit_code == 0
-
-    r = runner.invoke(app, ["rehacer", "profundidad"])
-    assert r.exit_code == 0, r.output
-    otra = _mtimes(home, "profundidad_*.png")
-    assert all(otra[k] != despues[k] for k in otra)  # todas
-    assert (
-        "un mapa por imagen"
-        in runner.invoke(app, ["usar", "profundidad", str(tmp_path / "a.png")]).output
-    )
-
-
 def test_usar_voz_reensambla_y_soltar_la_regenera(home: Path, tmp_path: Path) -> None:
     mia = tmp_path / "salva.wav"
     ffmpeg("-f", "lavfi", "-i", "sine=frequency=330:duration=20", str(mia))
@@ -506,7 +439,7 @@ def test_reanudar_con_cache(home: Path) -> None:
 
 
 def test_flujo_hasta_guion_y_texto(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    for d in ("formatos", "prompts"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(RAIZ / d, tmp_path / d)
     monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
     r = runner.invoke(app, ["por que el cielo es azul", "--dry-run", "--hasta", "guion"])
@@ -549,7 +482,7 @@ def test_usar_con_ruta_relativa(
 @pytest.fixture
 def vacio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     home = tmp_path / "vacio"
-    for d in ("formatos", "prompts"):
+    for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(RAIZ / d, home / d)
     monkeypatch.setenv("REELGEN_HOME", str(home))
     monkeypatch.setattr(acciones, "es_tty", lambda: True)
@@ -609,15 +542,11 @@ def test_revisar_sin_terminal_falla_antes_de_crear_nada(
     assert not (vacio / "videos").exists()
 
 
-def test_revisar_muestra_el_storyboard_y_fija_el_que_edites(
+def test_revisar_muestra_el_guion_antes_de_editar(
     vacio: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # el editor recibe guion.json y storyboard.json; aqui solo se cambia el storyboard ($2)
-    editor(tmp_path, monkeypatch, """sed -i 's/"nombre": "Pulpo"/"nombre": "Paco"/' "$2\"""")
+    editor(tmp_path, monkeypatch, "true")
     r = runner.invoke(app, ["los pulpos tienen tres corazones", "--dry-run", "--revisar"])
     assert r.exit_code == 0, r.output
-    assert "Personaje: Pulpo" in r.output and "push_in" in r.output  # se muestra antes de editar
-    v = video(vacio)
-    assert json.loads((v / "storyboard.json").read_text())["personaje"]["nombre"] == "Paco"
-    assert meta(vacio).origen == {"storyboard": "fijado"} and (v / "reel.mp4").exists()
-    assert (v / "personaje.png").exists()
+    salida = " ".join(r.output.split())
+    assert "Personaje: a common octopus" in salida and "anima: the octopus gills" in salida

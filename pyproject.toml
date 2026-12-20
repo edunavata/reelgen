@@ -9,22 +9,11 @@ dependencies = [
     "jinja2>=3.1",
     "numpy>=2.4.6",
     "opencv-python-headless>=5.1.0.95",
-    "pillow>=11",
     "pydantic>=2.7",
     "pydantic-settings>=2.3",
     "rich>=13",
     "tomli-w>=1.0",
     "typer>=0.29,<0.30",
-]
-
-[project.optional-dependencies]
-# Whisper y Depth Anything en GPU. Sin este extra todo funciona salvo `transcribe/whisper` y
-# `depth/depth_anything` (CI y --dry-run no los necesitan).
-# Instalar: `uv sync --extra gpu` o `uv tool install -e ".[gpu]"`.
-gpu = [
-    "openai-whisper",
-    "torch>=2.7",
-    "transformers>=5.27.1",
 ]
 
 [project.scripts]
@@ -48,15 +37,6 @@ dev = [
 [tool.uv]
 default-groups = ["dev"]
 
-# torch cu128 o superior: las builds anteriores no funcionan en Blackwell (sm_120).
-[[tool.uv.index]]
-name = "pytorch-cu128"
-url = "https://download.pytorch.org/whl/cu128"
-explicit = true
-
-[tool.uv.sources]
-torch = { index = "pytorch-cu128" }
-
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
@@ -71,9 +51,6 @@ strict = true
 files = ["src"]
 plugins = ["pydantic.mypy"]
 
-[[tool.mypy.overrides]]
-module = ["whisper", "whisper.*"]
-ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

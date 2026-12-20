@@ -1,8 +1,4 @@
-# Preset "curiosidad": dato sorprendente en 25-30 s con re-enganche a mitad y cierre en bucle.
+# Preset "curiosidad": un dato sorprendente contado como una historia.
 [guion]
-prompt = "curiosidad.md"
-estilo_visual = "photorealistic documentary photo, dramatic cinematic lighting, shallow depth of field"
-duracion_min_s = 25
-duracion_max_s = 30
-escenas_min = 9
-escenas_max = 12
+tono = "divulgación con asombro. Solo datos bien establecidos; si algo es dudoso, no lo cuentes. Cada frase deja una pregunta que la siguiente responde."
+ejemplo = "Los flamencos no nacen rosas. Nacen grises, y siguen grises si comen otra cosa. Su color viene de lo que comen: algas y gambitas cargadas de pigmentos, los mismos que tiñen la zanahoria. El hígado los transforma y los manda a las plumas. Por eso en los zoológicos les añaden ese pigmento a la comida: sin él, se apagan. Así que un flamenco muy rosa no es un flamenco más guapo. Es uno que ha comido mejor."

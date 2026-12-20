@@ -1,64 +1,68 @@
-"""Paso 2: guion -> voz.mp3 (TTS) con control de duracion."""
+"""Paso voz: guion -> voz.mp3 con los silencios recortados y los tiempos de cada palabra
+(`.voz_tiempos.json`, que el paso subtitulos usa si la voz no ha cambiado)."""
 
+import json
 from typing import Any
 
-from .. import ritmo
-from ..artefactos import escribir_atomico
-from ..config import VozCfg
+from ..artefactos import escribir_atomico, sha
 from ..costes import Coste
-from ..errores import ReelgenError
-from ..ffmpeg import correr, duracion
-from ..modelos import Guion
+from ..errores import ProviderError
+from ..ffmpeg import correr, duracion, silencios
+from ..modelos import Palabra
 from ..providers.base import TTSProvider
+from ..providers.tts.elevenlabs import voice_settings
 from .base import Contexto, Paso
 
-TOLERANCIA_S = 0.05
-CIERRES = (".", "?", "!", "…")  # puntuacion fuerte: la voz cierra la frase y baja el tono
-COLAS = "\"'»”)"  # comillas o cierre detras del punto
+TIEMPOS = ".voz_tiempos.json"
 
 
-def texto_para_voz(guion: Guion, v: VozCfg) -> str:
-    """Lo que se manda al TTS: cada escena acaba en puntuacion fuerte y entre escenas hay una
-    pausa real. eleven_v3 no admite <break>: parrafo aparte, y su etiqueta de emocion delante;
-    multilingual_v2 si: <break> de `pausa_s` (y no entiende etiquetas, se omiten)."""
-    v3 = v.modelo == "eleven_v3"
-    partes = []
-    for e in guion.escenas:
-        t = " ".join(e.texto.split())
-        if not t.rstrip(COLAS).endswith(CIERRES):
-            t = t.rstrip(",;:-— ") + "."
-        if v3 and e.emocion.strip():
-            t = f"[{e.emocion.strip().strip('[]')}] {t}"
-        partes.append(t)
-    return ("\n\n" if v3 else f' <break time="{v.pausa_s:g}s" />\n').join(partes)
+def tramos_sin_pausas(
+    sil: list[tuple[float, float]], total: float, pausa: float
+) -> list[tuple[float, float]]:
+    """Tramos del audio que se conservan: cada silencio queda en `pausa` (mitad a cada lado) y
+    el del principio casi desaparece."""
+    m, tramos, t = pausa / 2, [], 0.0
+    for a, b in sil:
+        a2, b2 = (max(t, a + m), b - m) if a > 0.01 else (t, b - 0.05)
+        if b2 > a2:
+            if a2 > t:
+                tramos.append((t, a2))
+            t = b2
+    tramos.append((t, total))
+    return tramos
 
 
-def voice_settings(v: VozCfg) -> dict[str, Any]:
-    return {
-        "stability": v.stability,
-        "similarity_boost": v.similarity_boost,
-        "style": v.style,
-        "use_speaker_boost": v.use_speaker_boost,
-        "speed": v.speed,
-    }
+def mover(x: float, tramos: list[tuple[float, float]]) -> float:
+    """Tiempo x del audio original en el recortado (dentro de un corte, al final del corte)."""
+    acum = 0.0
+    for a, b in tramos:
+        if x < a:
+            return acum
+        if x <= b:
+            return acum + x - a
+        acum += b - a
+    return acum
 
 
-class GuionLargo(ReelgenError):
-    """La voz no cabe ni acelerada al maximo: el pipeline rehace el guion mas corto (una vez)."""
-
-
-def plan_atempo(dur: float, maximo: float, atempo_max: float) -> tuple[float, float]:
-    """(factor de aceleracion, duracion final). Factor 1.0 si ya cabe."""
-    if dur <= maximo:
-        return 1.0, dur
-    factor = min(dur / maximo, atempo_max)
-    return factor, dur / factor
+def recortar_pausas(
+    ctx: Contexto, crudo: str, destino: str, palabras: list[Palabra]
+) -> list[Palabra]:
+    ruta = ctx.ruta(crudo)
+    tramos = tramos_sin_pausas(silencios(ruta, ctx.cfg.voz.pausa_max_s), duracion(ruta),
+                               ctx.cfg.voz.pausa_max_s)  # fmt: skip
+    filtro = "".join(f"[0:a]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS[s{k}];"
+                     for k, (a, b) in enumerate(tramos))  # fmt: skip
+    filtro += "".join(f"[s{k}]" for k in range(len(tramos))) + f"concat=n={len(tramos)}:v=0:a=1"
+    correr(["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", crudo,
+            "-filter_complex", filtro, "-c:a", "libmp3lame", "-q:a", "2", destino], ctx.carpeta)  # fmt: skip
+    return [Palabra(w=p.w, ini=round(mover(p.ini, tramos), 3), fin=round(mover(p.fin, tramos), 3))
+            for p in palabras]  # fmt: skip
 
 
 class PasoVoz(Paso):
     nombre = "voz"
     pieza = "voz"
-    version = 3
+    version = 4
     entradas = ("guion.json",)
     salidas = ("voz.mp3",)
 
@@ -66,73 +70,35 @@ class PasoVoz(Paso):
         return ctx.cfg.voz.proveedor
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
-        # el texto tal y como se manda (con pausas y emociones); los prompts de imagen no afectan
-        return {"texto": texto_para_voz(ctx.guion(), ctx.cfg.voz)}
+        return {"texto": ctx.guion().texto}  # los prompts de imagen no afectan a la voz
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         v = ctx.cfg.voz
-        return {
-            "proveedor": v.proveedor,
-            "modelo": v.modelo,
-            "voice_id": v.voice_id or ctx.secretos.elevenlabs_voice_id,
-            "duracion_max_s": v.duracion_max_s,
-            "atempo_max": v.atempo_max,
-            "voice_settings": voice_settings(v),
-        }
+        return {"proveedor": v.proveedor, "modelo": v.modelo, "pausa_max_s": v.pausa_max_s,
+                "voice_id": v.voice_id or ctx.secretos.elevenlabs_voice_id,
+                "voice_settings": voice_settings(v)}  # fmt: skip
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         if ctx.cfg.voz.proveedor == "fake":
             return 0.0
-        g = ctx.cfg.guion
-        caracteres = (
-            (g.duracion_min_s + g.duracion_max_s) / 2 * g.palabras_por_segundo * 6.3
-            if incierto
-            else len(texto_para_voz(ctx.guion(), ctx.cfg.voz))
-        )
+        caracteres = 520 if incierto else len(ctx.guion().texto)
         return caracteres / 1000 * ctx.cfg.precios.tts_usd_por_1k_caracteres
 
     def run(self, ctx: Contexto) -> Coste:
-        v, guion = ctx.cfg.voz, ctx.guion()
-        tts: TTSProvider = ctx.proveedor("tts", v.proveedor)
-        crudo = ctx.ruta(".voz_cruda.mp3")
-        texto = texto_para_voz(guion, v)
-        res = tts.sintetizar(texto, crudo)
-        dur = duracion(crudo)
-        if v.proveedor != "fake":  # el ritmo medido de esta voz calibra los siguientes guiones
-            ritmo.registrar(ritmo.clave_voz(ctx.cfg, ctx.secretos), len(guion.texto.split()) / dur)
-        factor, final = plan_atempo(dur, v.duracion_max_s, v.atempo_max)
-        if factor > 1.0:
-            ctx.log.info(
-                "voz: %.1f s > %.0f s, acelero x%.3f (queda en %.1f s)",
-                dur,
-                v.duracion_max_s,
-                factor,
-                final,
-            )
-            acelerada = ctx.ruta(".voz_acelerada.mp3")
-            correr(
-                ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", crudo.name,
-                 "-filter:a", f"atempo={factor:.4f}", acelerada.name],
-                ctx.carpeta,
-            )  # fmt: skip
-            crudo.unlink()
-            crudo = acelerada
-        if final > v.duracion_max_s + TOLERANCIA_S:
-            self._excede(ctx, dur, len(guion.texto.split()), final)
-        crudo.replace(ctx.ruta("voz.mp3"))
+        texto = ctx.guion().texto
+        tts: TTSProvider = ctx.proveedor("tts", ctx.cfg.voz.proveedor)
+        res = tts.sintetizar(texto, ctx.ruta(".voz_cruda.mp3"))
+        if len(res.palabras) != len(texto.split()):
+            raise ProviderError(f"la voz trae {len(res.palabras)} palabras con tiempo y el guion "
+                                f"tiene {len(texto.split())}")  # fmt: skip
+        antes = duracion(ctx.ruta(".voz_cruda.mp3"))
+        palabras = recortar_pausas(ctx, ".voz_cruda.mp3", ".voz.tmp.mp3", res.palabras)
+        ctx.ruta(".voz.tmp.mp3").replace(ctx.ruta("voz.mp3"))
+        ctx.ruta(".voz_cruda.mp3").unlink()
+        escribir_atomico(ctx.ruta(TIEMPOS), json.dumps(
+            {"voz": sha(ctx.ruta("voz.mp3").read_bytes()),
+             "palabras": [p.model_dump() for p in palabras]}, ensure_ascii=False))  # fmt: skip
+        ctx.log.info(
+            "voz: %.1f s, %.1f s sin las pausas largas", antes, duracion(ctx.ruta("voz.mp3"))
+        )
         return res.coste
-
-    def _excede(self, ctx: Contexto, dur: float, n_palabras: int, final: float) -> None:
-        v = ctx.cfg.voz
-        aviso = f"La voz dura {final:.1f} s incluso acelerada x{v.atempo_max}; el maximo es {v.duracion_max_s:.0f} s"
-        ajuste = ctx.ruta("ajuste_guion.txt")
-        if v.si_excede == "regenerar" and not ajuste.exists():
-            objetivo = int(n_palabras * v.duracion_max_s * v.atempo_max / dur * 0.95)
-            escribir_atomico(
-                ajuste,
-                f"El guion anterior duro {dur:.0f} s de voz y el maximo es {v.duracion_max_s:.0f} s. "
-                f"Hazlo mas corto: unas {objetivo} palabras en total como maximo, "
-                "conservando el gancho y el cierre en bucle.\n",
-            )
-            raise GuionLargo(aviso + ": rehago el guion mas corto")
-        ctx.log.warning("%s. Acorta el guion (guion.palabras_max) o sube voz.duracion_max_s", aviso)

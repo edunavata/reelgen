@@ -1,5 +1,6 @@
 """LLM via OpenRouter (chat completions)."""
 
+from pathlib import Path
 from typing import Any
 
 from ...config import Config, Secretos
@@ -17,13 +18,19 @@ class OpenRouterLLM:
     def __init__(self, *, cfg: Config, secretos: Secretos, http: Http, **_: Any) -> None:
         self.cfg, self.secretos, self.http = cfg, secretos, http
 
-    def completar(self, sistema: str, usuario: str) -> Completado:
+    def completar(self, sistema: str, usuario: str, imagen: Path | None = None) -> Completado:
         clave = self.secretos.exigir("OPENROUTER_API_KEY")
+        contenido: str | list[dict[str, Any]] = usuario
+        if imagen is not None:
+            from ..images.openrouter import data_url
+
+            contenido = [{"type": "image_url", "image_url": {"url": data_url(imagen)}},
+                         {"type": "text", "text": usuario}]  # fmt: skip
         cuerpo = {
             "model": self.cfg.guion.modelo_openrouter,
             "messages": [
                 {"role": "system", "content": sistema},
-                {"role": "user", "content": usuario},
+                {"role": "user", "content": contenido},
             ],
         }
         r = self.http.post(URL, headers={"Authorization": f"Bearer {clave}"}, json=cuerpo)

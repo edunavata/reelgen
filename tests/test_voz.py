@@ -1,159 +1,126 @@
+import base64
 import json
 import logging
+import subprocess
 from pathlib import Path
 
 import httpx
 import pytest
 
-from reelgen import pipeline
 from reelgen.config import Config, Secretos, VozCfg
 from reelgen.errores import ConfigError
 from reelgen.ffmpeg import duracion
 from reelgen.http import Http
-from reelgen.modelos import Escena, Guion
+from reelgen.modelos import Palabra
 from reelgen.pasos.base import Contexto
-from reelgen.pasos.guion import PasoGuion
-from reelgen.pasos.voz import PasoVoz, plan_atempo, texto_para_voz
-from reelgen.providers.tts.elevenlabs import ElevenLabs
+from reelgen.pasos.subtitulos import PasoSubtitulos, cortes, leer_palabras
+from reelgen.pasos.voz import PasoVoz, mover, tramos_sin_pausas
+from reelgen.providers.align.proporcional import repartir
+from reelgen.providers.llm.fake import FakeLLM
+from reelgen.providers.tts.elevenlabs import ElevenLabs, palabras_de
 
 
-def test_plan_atempo() -> None:
-    assert plan_atempo(30, 40, 1.15) == (1.0, 30)
-    f, d = plan_atempo(42, 40, 1.15)
-    assert f == pytest.approx(1.05) and d == pytest.approx(40)
-    f, d = plan_atempo(50, 40, 1.15)  # no cabe ni al maximo
-    assert f == 1.15 and d == pytest.approx(50 / 1.15) and d > 40
+def test_tramos_y_mover() -> None:
+    assert mover(5.0, [(0, 2), (3, 6)]) == 4.0 and mover(2.5, [(0, 2), (3, 6)]) == 2.0
+    # silencio inicial casi entero fuera; uno de 1 s en medio queda en 0,2 s
+    t = tramos_sin_pausas([(0.0, 0.5), (3.0, 4.0)], 6.0, 0.2)
+    assert t == [(0.45, 3.1), (3.9, 6.0)]
+    assert sum(b - a for a, b in t) == pytest.approx(6.0 - 0.45 - 0.8)
 
 
-def test_elevenlabs_peticion() -> None:
+def test_palabras_desde_la_alineacion_por_caracter() -> None:
+    texto = "Hola, mundo."
+    al = {"characters": list(texto),
+          "character_start_times_seconds": [i * 0.1 for i in range(len(texto))],
+          "character_end_times_seconds": [i * 0.1 + 0.1 for i in range(len(texto))]}  # fmt: skip
+    ps = palabras_de(al)
+    assert [p.w for p in ps] == ["Hola,", "mundo."]
+    assert ps[0].fin == pytest.approx(0.4) and ps[1].ini == pytest.approx(0.6)  # sin la coma
+
+
+def test_elevenlabs_peticion_con_timestamps(tmp_path: Path) -> None:
     vistas: list[httpx.Request] = []
+    texto = "hola mundo"
+    al = {"characters": list(texto), "character_start_times_seconds": [0.0] * 10,
+          "character_end_times_seconds": [0.1] * 10}  # fmt: skip
 
     def manejador(req: httpx.Request) -> httpx.Response:
         vistas.append(req)
-        return httpx.Response(200, content=b"ID3audio")
+        return httpx.Response(200, json={"audio_base64": base64.b64encode(b"ID3").decode(),
+                                         "alignment": al})  # fmt: skip
 
-    cfg = Config(voz=VozCfg(voice_id="vozX"))
-    sec = Secretos(elevenlabs_api_key="xi-secreta")
     http = Http(transport=httpx.MockTransport(manejador), reintentos=0)
-    import tempfile
-
-    with tempfile.TemporaryDirectory() as d:
-        s = ElevenLabs(cfg=cfg, secretos=sec, http=http).sintetizar("hola mundo", Path(d) / "v.mp3")
-        assert (Path(d) / "v.mp3").read_bytes() == b"ID3audio"
+    s = ElevenLabs(cfg=Config(voz=VozCfg(voice_id="vozX")), secretos=Secretos(
+        elevenlabs_api_key="xi"), http=http).sintetizar(texto, tmp_path / "v.mp3")  # fmt: skip
     (req,) = vistas
-    assert req.url.path == "/v1/text-to-speech/vozX" and req.headers["xi-api-key"] == "xi-secreta"
-    assert json.loads(req.content) == {
-        "text": "hola mundo",
-        "model_id": "eleven_multilingual_v2",
-        "voice_settings": {
-            "stability": 0.5, "similarity_boost": 0.75, "style": 0.3,
-            "use_speaker_boost": True, "speed": 1.0,
-        },
-    }  # fmt: skip
-    assert s.coste.usd == pytest.approx(10 / 1000 * 0.18)
+    assert req.url.path == "/v1/text-to-speech/vozX/with-timestamps"
+    assert (tmp_path / "v.mp3").read_bytes() == b"ID3" and [p.w for p in s.palabras] == [
+        "hola",
+        "mundo",
+    ]
+    assert json.loads(req.content)["model_id"] == "eleven_multilingual_v2"
 
 
 def test_elevenlabs_sin_claves_da_mensaje_accionable() -> None:
     http = Http(transport=httpx.MockTransport(lambda _: httpx.Response(200)), reintentos=0)
     with pytest.raises(ConfigError, match="Falta ELEVENLABS_API_KEY en .env"):
         ElevenLabs(cfg=Config(), secretos=Secretos(), http=http).sintetizar("x", Path("/tmp/x.mp3"))
-    sec = Secretos(elevenlabs_api_key="k")
-    with pytest.raises(ConfigError, match="Falta ELEVENLABS_VOICE_ID"):
-        ElevenLabs(cfg=Config(), secretos=sec, http=http).sintetizar("x", Path("/tmp/x.mp3"))
 
 
-def ctx_voz(tmp_path: Path, **voz: object) -> Contexto:
-    from reelgen.providers.llm.fake import FakeLLM
-
+def ctx_voz(tmp_path: Path) -> Contexto:
     (tmp_path / "guion.json").write_text(FakeLLM().completar("", "i").texto)
-    c = Contexto(
-        cfg=Config(voz=VozCfg(proveedor="fake", **voz)),  # type: ignore[arg-type]
-        secretos=Secretos(),
-        carpeta=tmp_path,
-        log=logging.getLogger("t"),
-    )
-    return c
+    return Contexto(cfg=Config(voz={"proveedor": "fake"}, subtitulos={"proveedor": "fake"}),  # type: ignore[arg-type]
+                    secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))  # fmt: skip
 
 
-def test_acelera_si_no_cabe(tmp_path: Path) -> None:
-    ctx = ctx_voz(tmp_path, duracion_max_s=30.0)  # el guion falso dura ~31,4 s
+class ConPausas:
+    """TTS que mete 1 s de silencio entre dos tramos de tono y da tiempos exactos."""
+
+    nombre = "pausas"
+
+    def sintetizar(self, texto: str, destino: Path) -> object:
+        from reelgen.providers.base import Sintesis
+        from reelgen.providers.tts.fake import uniformes
+
+        ws = texto.split()
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "sine=f=300:d=3,apad=pad_dur=1[a];sine=f=300:d=3[b];[a][b]concat=n=2:v=0:a=1",
+                        "-filter_complex_threads", "1", str(destino)], check=True)  # fmt: skip
+        mitad = len(ws) // 2
+        ps = uniformes(" ".join(ws[:mitad]), 3.0) + [
+            Palabra(w=p.w, ini=p.ini + 4, fin=p.fin + 4)
+            for p in uniformes(" ".join(ws[mitad:]), 3.0)
+        ]
+        return Sintesis(palabras=ps)
+
+
+def test_la_voz_recorta_pausas_y_mueve_los_tiempos(tmp_path: Path) -> None:
+    ctx = ctx_voz(tmp_path)
+    ctx._proveedores[("tts", "fake")] = ConPausas()
     PasoVoz().run(ctx)
-    assert duracion(tmp_path / "voz.mp3") <= 30.1
-    assert not list(tmp_path.glob(".voz_*"))
+    assert duracion(tmp_path / "voz.mp3") == pytest.approx(6.2, abs=0.15)
+    PasoSubtitulos().run(ctx)  # usa los tiempos de la voz, sin alinear
+    ps = leer_palabras(ctx)
+    n = len(ctx.guion().texto.split())
+    assert len(ps) == n and ps[n // 2].ini == pytest.approx(3.2, abs=0.15)
 
 
-def test_no_cabe_ni_acelerado_avisa(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
-    ctx = ctx_voz(tmp_path, duracion_max_s=20.0)
-    with caplog.at_level(logging.WARNING, logger="t"):
-        PasoVoz().run(ctx)
-    assert "incluso acelerada" in caplog.text and (tmp_path / "voz.mp3").exists()
+def test_voz_manual_se_alinea(tmp_path: Path) -> None:
+    ctx = ctx_voz(tmp_path)
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=8",
+                    str(tmp_path / "voz.mp3")], check=True)  # fmt: skip
+    PasoSubtitulos().run(ctx)
+    ps, ws = leer_palabras(ctx), ctx.guion().texto.split()
+    assert [p.w for p in ps] == ws and ps[-1].fin == pytest.approx(8.0, abs=0.1)
 
 
-def test_regenerar_pide_guion_mas_corto_una_vez(tmp_path: Path) -> None:
-    cli = {s: {"proveedor": "fake"} for s in ("guion", "voz", "subtitulos", "imagenes")}
-    cli["voz"] |= {"duracion_max_s": 20.0, "si_excede": "regenerar"}
-    carpeta = pipeline.nueva_carpeta("idea", cli, base=tmp_path)
-    from reelgen.config import cargar
-
-    res = cargar(cli=cli, carpeta_video=carpeta)
-    ctx = pipeline.contexto(carpeta, res.cfg, Secretos(), False, False)
-    estado = pipeline.ejecutar(ctx, [PasoGuion(), PasoVoz()])
-    assert estado == {"guion": "hecho", "voz": "hecho"}
-    ajuste = (carpeta / "ajuste_guion.txt").read_text()
-    assert "maximo es 20 s" in ajuste and "palabras en total como maximo" in ajuste
+def test_repartir_salta_los_silencios() -> None:
+    ps = repartir("aa bb cc dd", [(0.0, 1.0), (2.0, 3.0)])
+    assert ps[0].ini == 0.0 and all(not (1.0 < p.ini < 2.0) for p in ps) and ps[-1].fin == 3.0
 
 
-def _guion(*textos: str, emociones: tuple[str, ...] = ()) -> Guion:
-    emo = list(emociones) + [""] * len(textos)
-    return Guion(
-        titulo="t", gancho=textos[0], estilo="e",
-        escenas=[Escena(texto=t, prompt="p", emocion=emo[i]) for i, t in enumerate(textos)],
-    )  # fmt: skip
-
-
-def test_cada_escena_acaba_en_puntuacion_fuerte_y_se_separa_con_pausa() -> None:
-    g = _guion(
-        "Nadie pregunto, pero usa Arch",
-        "¿En serio?",
-        "Y entonces...",
-        'Lo llama "aprender".',
-        "Fin,",
-    )
-    v3 = texto_para_voz(g, VozCfg(modelo="eleven_v3"))
-    assert v3.split("\n\n") == [
-        "Nadie pregunto, pero usa Arch.", "¿En serio?", "Y entonces...", 'Lo llama "aprender".', "Fin.",
-    ]  # fmt: skip
-    v2 = texto_para_voz(g, VozCfg(modelo="eleven_multilingual_v2", pausa_s=0.5))
-    assert v2.count('<break time="0.5s" />') == 4 and v2.startswith(
-        "Nadie pregunto, pero usa Arch. <break"
-    )
-
-
-def test_emociones_solo_con_eleven_v3() -> None:
-    g = _guion("Hola.", "Adios.", emociones=("excited", ""))
-    assert texto_para_voz(g, VozCfg(modelo="eleven_v3")) == "[excited] Hola.\n\nAdios."
-    assert "[" not in texto_para_voz(g, VozCfg(modelo="eleven_multilingual_v2"))
-
-
-def test_voice_settings_y_pausas_entran_en_la_huella(tmp_path: Path) -> None:
-    from reelgen.pipeline import huella
-
-    base = huella(PasoVoz(), ctx_voz(tmp_path))
-    for cambio in ({"stability": 0.6}, {"speed": 1.1}, {"use_speaker_boost": False},
-                   {"modelo": "eleven_v3"}):  # fmt: skip
-        assert huella(PasoVoz(), ctx_voz(tmp_path, **cambio)) != base, cambio
-
-
-def test_texto_con_parentesis_o_corchetes_no_valida() -> None:
-    from reelgen.config import GuionCfg
-    from reelgen.modelos import errores_de_guion
-
-    g = _guion("Uno dos tres.", "Esto (de verdad) pasa.", "[excited] Y mas.")
-    errores = " ".join(errores_de_guion(g, GuionCfg()))
-    assert "escena 2 tiene parentesis" in errores and "escena 3 tiene parentesis" in errores
-
-
-def test_cambiar_el_modelo_de_voz_no_rehace_el_guion(tmp_path: Path) -> None:
-    (tmp_path / "idea.txt").write_text("idea")
-    a = pipeline.huella(PasoGuion(), ctx_voz(tmp_path))
-    assert pipeline.huella(PasoGuion(), ctx_voz(tmp_path, modelo="eleven_v3")) == a
+def test_cortes_por_frase() -> None:
+    ps = [Palabra(w=w, ini=i, fin=i + 0.5) for i, w in enumerate("a b c d e".split())]
+    assert cortes(["a b", "c d e"], ps, 0.6) == [(0.0, 2), (2, 4.5 + 0.6)]
+    # alineador con otro numero de palabras: reparto proporcional
+    assert cortes(["a b", "c d"], ps[:4] + [ps[4]], 0.0)[1][0] == ps[round(2 * 5 / 4)].ini

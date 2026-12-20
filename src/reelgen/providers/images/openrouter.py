@@ -15,7 +15,7 @@ from ..base import Imagen
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 INTENTOS_SIN_IMAGEN = 3  # el modelo a veces contesta solo texto: se vuelve a pedir
-MAX_REFERENCIAS = 3  # gemini-2.5-flash-image admite 3 imagenes de entrada (input_references)
+MAX_REFERENCIAS = 3  # retrato del personaje y la imagen anterior del mismo lugar
 
 
 def data_url(ruta: Path) -> str:
@@ -58,6 +58,7 @@ class OpenRouterImages:
             "messages": [{"role": "user", "content": contenido}],
             "modalities": ["image", "text"],
             "image_config": {"aspect_ratio": c.aspect_ratio},
+            "usage": {"include": True},
         }
         for intento in range(INTENTOS_SIN_IMAGEN):
             r = self.http.post(URL, headers={"Authorization": f"Bearer {clave}"}, json=cuerpo)
@@ -73,4 +74,7 @@ class OpenRouterImages:
                     ) from e
         ruta = destino.with_suffix(f".{ext}")
         escribir_atomico(ruta, datos)
-        return Imagen(ruta=ruta, coste=Coste(usd=self.cfg.precios.imagen_usd, detalle=c.modelo))
+        usd = (r.json().get("usage") or {}).get("cost")
+        if not isinstance(usd, int | float):
+            usd = self.cfg.precios.imagen_usd
+        return Imagen(ruta=ruta, coste=Coste(usd=float(usd), detalle=c.modelo))

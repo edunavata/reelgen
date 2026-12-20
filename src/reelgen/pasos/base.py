@@ -6,12 +6,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
 
+import pydantic
+
 from ..artefactos import escribir_atomico, existe, hash_artefacto, sha
 from ..config import Config, Secretos
 from ..costes import Acumulador, Coste
+from ..errores import ConfigError
 from ..http import Http
 from ..modelos import Guion, Meta
 from ..providers import crear
+
+
+def leer_guion(ruta: Path) -> Guion:
+    texto = ruta.read_text(encoding="utf-8")
+    try:
+        return Guion.model_validate_json(texto)
+    except pydantic.ValidationError as e:
+        if '"escenas"' in texto:
+            raise ConfigError(
+                f"{ruta.parent.name} es de la version anterior de reelgen (guion por escenas): su "
+                "reel.mp4 sigue valido, pero no se puede reanudar. Crea uno nuevo con la misma idea"
+            ) from e
+        raise ConfigError(f"{ruta} no es un guion valido: {e}") from e
 
 
 @dataclass
@@ -48,7 +64,7 @@ class Contexto:
             return self._proveedores[clave]
 
     def guion(self) -> Guion:
-        return Guion.model_validate_json(self.ruta("guion.json").read_text(encoding="utf-8"))
+        return leer_guion(self.ruta("guion.json"))
 
     def guardar_meta(self) -> None:
         with self.lock:

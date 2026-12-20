@@ -1,109 +1,65 @@
-"""Paso: guion (+ storyboard) -> img_NN.* (una por escena, en paralelo, con huella por escena).
+"""Pasos personaje e imagenes. Una imagen por frase, con el retrato del protagonista y la imagen
+anterior del mismo lugar como referencias (misma cara, mismo sitio, misma luz). Al terminar, el
+LLM mira una hoja con las imagenes nuevas y manda rehacer, una sola vez, las deformes o las que no
+cuentan su frase (`revision.json`)."""
 
-Con storyboard, cada prompt lleva la ficha del personaje y del escenario, identica en todas las
-escenas, y la imagen se pide con referencias: el retrato del personaje (personaje.png) donde sale
-y, si el escenario se repite, la primera imagen de ese escenario. Esas escenas esperan a que su
-referencia exista (dos fases).
-"""
-
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from ..artefactos import ficheros, hash_artefacto, sha, sha_json
+import cv2
+import numpy as np
+
+from ..artefactos import escribir_atomico, ficheros, hash_artefacto, sha_json
 from ..costes import Coste
 from ..errores import ConfigError, ProviderError
-from ..modelos import Guion, Storyboard
-from ..providers.base import ImageProvider
+from ..modelos import Guion, Revision
+from ..providers.base import ImageProvider, LLMProvider
 from .base import Contexto, Paso
-from .guion import leer_storyboard
+from .guion import extraer_json
 
-VERSION = 1
+VERSION = 3
+SIN_TEXTO = "No text, letters, captions, logos or signs anywhere in the image."
 
-PLANOS = {
-    "general": "wide establishing shot",
-    "medio": "medium shot",
-    "primer_plano": "close-up shot",
-    "detalle": "extreme close-up detail shot",
-}
-
-
-def huella_escena(prompt: str, estilo: str, modelo: str, proveedor: str) -> str:
-    """Huella de una escena sin storyboard (videos de antes: no cambia)."""
-    return sha_json([VERSION, prompt, estilo, modelo, proveedor])
-
-
-# el modelo de imagen tiende a rotular calendarios, pantallas y carteles: se pide en cada prompt
-SIN_TEXTO = (
-    "Absolutely no text anywhere: no letters, numbers, words, captions, labels, logos or signs; "
-    "calendars, screens, books, packaging and signs are blank or seen from an angle where "
-    "nothing is legible"
+REVISOR = (
+    "Eres director de arte de reels. Revisas una hoja con las imagenes numeradas de un reel y su "
+    "guion. Marca SOLO las imagenes NUEVAS con un fallo claro: anatomia deforme (cabezas, manos o "
+    "patas de mas o de menos, caras rotas), texto legible, el personaje no es el mismo que en las "
+    "demas, el lugar o la luz no casan con otra imagen del mismo lugar, o la imagen no cuenta lo "
+    "que dice su frase. No marques gustos. Para cada una escribe un prompt nuevo en ingles, "
+    "concreto, que corrija el fallo. Ademas, en la imagen 1 va un titular grande durante el "
+    "primer segundo: di en que franja horizontal tapa menos (ninguna cara ni lo importante): "
+    '"arriba" (10-25 % de la altura), "medio" (40-55 %) o "abajo" (80-92 %). '
+    'Devuelve SOLO JSON: {"rehacer": [{"n": 2, "motivo": "en espanol", "imagen": "..."}], '
+    '"titular": "arriba"}'
 )
 
 
-def ficha_personaje(sb: Storyboard) -> str:
-    assert sb.personaje is not None
-    return f"Main character, {sb.personaje.nombre} (identity): {sb.personaje.descripcion}"
+def recortar_bordes(img: np.ndarray) -> np.ndarray:
+    """Quita marcos uniformes (blancos o negros) que el modelo a veces dibuja alrededor."""
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+
+    def plano(linea: np.ndarray) -> bool:
+        return bool(linea.std() < 6 and (linea.mean() > 235 or linea.mean() < 15))
+
+    h, w = g.shape
+    t, b, iz, de = 0, h, 0, w
+    while t < h // 8 and plano(g[t, iz:de]):
+        t += 1
+    while b > h - h // 8 and plano(g[b - 1, iz:de]):
+        b -= 1
+    while iz < w // 8 and plano(g[t:b, iz]):
+        iz += 1
+    while de > w - w // 8 and plano(g[t:b, de - 1]):
+        de -= 1
+    return img[t:b, iz:de]
 
 
-def prompt_retrato(sb: Storyboard) -> str:
-    return (
-        f"Character identity reference: full body portrait, standing, facing the camera, neutral "
-        f"expression, plain simple clothes, plain neutral background. {ficha_personaje(sb)}. "
-        f"{sb.estilo}. {SIN_TEXTO}"
-    )
-
-
-def animada(sb: Storyboard | None, n: int, i: int) -> bool:
-    """La escena i (desde 1) se dibuja con una plantilla de animacion: no lleva imagen."""
-    return bool(sb and len(sb.escenas) == n and sb.escenas[i - 1].animacion)
-
-
-def referencia_escenario(sb: Storyboard, i: int) -> int | None:
-    """Escena (desde 1) donde aparece por primera vez el escenario de la escena i, si es otra."""
-    e = sb.escenas[i - 1].escenario
-    if not e:
-        return None
-    primera = next(k for k, p in enumerate(sb.escenas, 1) if p.escenario == e and not p.animacion)
-    return primera if primera != i else None
-
-
-def prompt_escena(
-    esc_prompt: str, sb: Storyboard, i: int, con_personaje: bool, con_lugar: bool
-) -> str:
-    """Prompt final: lo que se ve + ficha (identica en cada escena) + plano + animo + capas +
-    estilo + sin texto."""
-    plan = sb.escenas[i - 1]
-    partes = [esc_prompt.rstrip(". ")]
-    if plan.personaje and sb.personaje:
-        partes.append(ficha_personaje(sb))
-    if plan.escenario:
-        lugar = next(x for x in sb.escenarios if x.id == plan.escenario)
-        partes.append(f"Setting: {lugar.descripcion}")
-    partes.append(f"Framing: {PLANOS[plan.plano]}")
-    if plan.animo:
-        quien = "the character's facial expression and body posture, " if plan.personaje else ""
-        partes.append(f"Mood: {plan.animo}, conveyed through {quien}the lighting and the colors")
-    if plan.parallax:
-        partes.append(
-            "Layered composition with a clear foreground, a middle ground and a distant background"
-        )
-    refs = []
-    if con_personaje:
-        refs.append(
-            "same person as the reference portrait (same face, hair and build); clothes, pose and "
-            "expression as described for this scene"
-        )
-    if con_lugar:
-        refs.append(
-            "keep the setting identical to the reference scene (same place, same objects, same light)"
-        )
-        if not plan.personaje:  # la referencia del lugar puede traer al protagonista
-            refs.append("no people or characters from the reference scene appear in this image")
-    if refs:
-        partes.append("Reference images: " + "; ".join(refs))
-    partes += [sb.estilo, SIN_TEXTO]
-    return ". ".join(partes)
+def limpiar(ruta: Path) -> None:
+    img = cv2.imread(str(ruta))
+    if img is not None and (rec := recortar_bordes(img)).shape != img.shape:
+        cv2.imwrite(str(ruta), rec)
 
 
 def retrato(ctx: Contexto) -> Path | None:
@@ -111,32 +67,70 @@ def retrato(ctx: Contexto) -> Path | None:
     return f[0] if f else None
 
 
+def prompt_retrato(g: Guion, estilo: str) -> str:
+    return (f"Character reference sheet: one person, full body, standing, facing the camera, "
+            f"relaxed expression, on a plain flat light grey background. {g.personaje}. "
+            f"Style: {estilo}. {SIN_TEXTO}")  # fmt: skip
+
+
+def referencia_lugar(g: Guion, i: int) -> int | None:
+    """Frase (desde 1) anterior mas cercana en el mismo lugar que la frase i."""
+    lugar = g.frases[i - 1].lugar.strip().lower()
+    if not lugar:
+        return None
+    return next((j for j in range(i - 1, 0, -1) if g.frases[j - 1].lugar.strip().lower() == lugar),
+                None)  # fmt: skip
+
+
+def leer_revision(ctx: Contexto) -> Revision:
+    r = ctx.ruta("revision.json")
+    return Revision.model_validate_json(r.read_text(encoding="utf-8")) if r.exists() else Revision()
+
+
+def prompt_de(g: Guion, i: int, rev: Revision) -> str:
+    """Lo que se pide para la frase i: el del guion o, si la revision lo corrigio y la frase no
+    ha cambiado desde entonces, el corregido."""
+    f, clave = g.frases[i - 1], f"{i:02d}"
+    nuevo = next((r.imagen for r in reversed(rev.rehacer) if r.n == i), None)
+    return nuevo if nuevo and rev.prompts.get(clave) == f.imagen else f.imagen
+
+
+def hoja(rutas: list[Path], destino: Path) -> None:
+    """Rejilla numerada (4 columnas) para la revision."""
+    celdas = []
+    for i, r in enumerate(rutas, 1):
+        im = cv2.imread(str(r))
+        im = cv2.resize(im if im is not None else np.zeros((640, 360, 3), np.uint8), (360, 640))
+        cv2.rectangle(im, (0, 0), (90, 70), (0, 0, 0), -1)
+        cv2.putText(im, str(i), (12, 56), cv2.FONT_HERSHEY_SIMPLEX, 2, (255, 255, 255), 4)
+        celdas.append(im)
+    while len(celdas) % 4:
+        celdas.append(np.zeros_like(celdas[0]))
+    filas = [np.hstack(celdas[k : k + 4]) for k in range(0, len(celdas), 4)]
+    cv2.imwrite(str(destino), np.vstack(filas))
+
+
 class PasoPersonaje(Paso):
-    """Retrato de referencia del protagonista (personaje.*), si el storyboard tiene uno."""
+    """Retrato de referencia del protagonista (personaje.*), si el guion tiene uno."""
 
     nombre = "personaje"
     pieza = "personaje"
-    version = 1
-    entradas = ("storyboard.json",)
+    version = 2
+    entradas = ("guion.json",)
     salidas = ("personaje.*",)
 
     def proveedor(self, ctx: Contexto) -> str:
         return ctx.cfg.imagenes.proveedor
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
-        sb = leer_storyboard(ctx)  # solo la ficha: cambiar el plan de una escena no lo rehace
-        return {"prompt": prompt_retrato(sb) if sb and sb.personaje else None}
+        return {"ficha": ctx.guion().personaje}  # cambiar una frase no rehace el retrato
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         i = ctx.cfg.imagenes
-        return {"proveedor": i.proveedor, "modelo": i.modelo}
-
-    def _hace_falta(self, ctx: Contexto) -> bool:
-        sb = leer_storyboard(ctx)
-        return bool(sb and sb.personaje)
+        return {"proveedor": i.proveedor, "modelo": i.modelo, "estilo": i.estilo}
 
     def salida_valida(self, ctx: Contexto) -> bool:
-        return not self._hace_falta(ctx) or retrato(ctx) is not None
+        return not ctx.guion().personaje or retrato(ctx) is not None
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         return 0.0 if ctx.cfg.imagenes.proveedor == "fake" else ctx.cfg.precios.imagen_usd
@@ -144,22 +138,23 @@ class PasoPersonaje(Paso):
     def run(self, ctx: Contexto) -> Coste:
         for viejo in ficheros(ctx.carpeta, "personaje.*"):
             viejo.unlink()
-        sb = leer_storyboard(ctx)
-        if not sb or not sb.personaje:
+        g = ctx.guion()
+        if not g.personaje:
             ctx.log.info("personaje: la historia no tiene protagonista")
             return Coste()
         prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
-        ctx.log.info("personaje: retrato de %s", sb.personaje.nombre)
         try:
-            return prov.generar(prompt_retrato(sb), ctx.ruta("personaje")).coste
+            img = prov.generar(prompt_retrato(g, ctx.cfg.imagenes.estilo), ctx.ruta("personaje"))
         except ProviderError as e:
             raise ProviderError(f"Retrato del personaje: {e}") from e
+        limpiar(img.ruta)
+        return img.coste
 
 
 class PasoImagenes(Paso):
     nombre = "imagenes"
     version = VERSION
-    entradas = ("guion.json", "storyboard.json", "personaje.*")
+    entradas = ("guion.json", "personaje.*")
     salidas = ("img_*",)
 
     def proveedor(self, ctx: Contexto) -> str:
@@ -167,142 +162,157 @@ class PasoImagenes(Paso):
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.guion()  # el texto narrado no afecta a las imagenes
-        h: dict[str, Any] = {"estilo": g.estilo, "prompts": [e.prompt for e in g.escenas]}
-        if sb := leer_storyboard(ctx):  # sin storyboard (videos de antes), la huella de siempre
-            h |= {"storyboard": sb.model_dump(exclude={"premisa"}),
-                  "personaje": hash_artefacto(ctx.carpeta, "personaje.*")}  # fmt: skip
-        return h
+        return {"frases": [f.model_dump(include={"imagen", "personaje", "lugar"}) for f in g.frases],
+                "ficha": g.personaje, "retrato": hash_artefacto(ctx.carpeta, "personaje.*")}  # fmt: skip
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         i = ctx.cfg.imagenes
-        return {"proveedor": i.proveedor, "modelo": i.modelo, "aspect": i.aspect_ratio}
-
-    def _guion(self, ctx: Contexto) -> Guion:
-        return Guion.model_validate_json(ctx.ruta("guion.json").read_text(encoding="utf-8"))
+        return {"proveedor": i.proveedor, "modelo": i.modelo, "aspect": i.aspect_ratio,
+                "estilo": i.estilo, "revisar": i.revisar}  # fmt: skip
 
     def salida_valida(self, ctx: Contexto) -> bool:
-        n, sb = len(self._guion(ctx).escenas), leer_storyboard(ctx)
-        return all(
-            animada(sb, n, i) or ficheros(ctx.carpeta, f"img_{i:02d}.*") for i in range(1, n + 1)
-        )
+        n = len(ctx.guion().frases)
+        return all(ficheros(ctx.carpeta, f"img_{i:02d}.*") for i in range(1, n + 1))
 
-    def pedido(
-        self, ctx: Contexto, guion: Guion, sb: Storyboard | None, i: int
-    ) -> tuple[str, list[Path], str] | int:
-        """(prompt, referencias, huella) de la escena i, o la escena de la que depende si su
-        imagen de referencia aun no existe."""
-        c, esc = ctx.cfg.imagenes, guion.escenas[i - 1]
-        if sb is None or len(sb.escenas) != len(guion.escenas):
-            prompt = f"{esc.prompt}. {guion.estilo}"
-            return prompt, [], huella_escena(esc.prompt, guion.estilo, c.modelo, c.proveedor)
-        refs: list[Path] = []
+    def pedido(self, ctx: Contexto, g: Guion, i: int, rev: Revision) -> tuple[str, list[Path], str]:
+        """(prompt final, referencias, huella) de la frase i."""
+        c, f = ctx.cfg.imagenes, g.frases[i - 1]
+        partes, refs = [prompt_de(g, i, rev).rstrip(". ")], []
         foto = retrato(ctx)
-        con_personaje = bool(sb.escenas[i - 1].personaje and sb.personaje and foto)
-        if con_personaje and foto:
+        if f.personaje and g.personaje and foto:
+            partes.append("The main character is the person in the reference portrait (same "
+                          f"face, hair and build): {g.personaje}")  # fmt: skip
             refs.append(foto)
-        if (k := referencia_escenario(sb, i)) is not None:
-            previa = ficheros(ctx.carpeta, f"img_{k:02d}.*")
-            if not previa:
-                return k
+        k = referencia_lugar(g, i)
+        if k is not None and (previa := ficheros(ctx.carpeta, f"img_{k:02d}.*")):
+            partes.append("Same place as the reference scene: keep its layout, objects, light "
+                          "and color palette")  # fmt: skip
             refs.append(previa[0])
-        prompt = prompt_escena(esc.prompt, sb, i, con_personaje, k is not None)
-        h = sha_json([2, prompt, [sha(r.read_bytes()) for r in refs], c.modelo, c.proveedor])
+        partes += [f"Style: {c.estilo}", "Vertical 9:16 full-bleed composition", SIN_TEXTO]
+        prompt = ". ".join(partes)
+        # la referencia del lugar entra por su numero, no por su contenido: rehacer una imagen no
+        # obliga a pagar de nuevo todas las de su lugar
+        retrato_h = hash_artefacto(ctx.carpeta, "personaje.*") if foto in refs else ""
+        h = sha_json([VERSION, prompt, k, retrato_h, c.modelo, c.proveedor])
         return prompt, refs, h
 
-    def estado_escena(self, ctx: Contexto, guion: Guion, i: int) -> tuple[bool, str]:
-        """(pendiente, motivo) de la imagen de la escena i, segun su origen y su huella."""
+    def estado_escena(self, ctx: Contexto, g: Guion, i: int) -> tuple[bool, str]:
+        """(pendiente, motivo) de la imagen de la frase i, segun su origen y su huella."""
         previas = ficheros(ctx.carpeta, f"img_{i:02d}.*")
-        if animada(leer_storyboard(ctx), len(guion.escenas), i):
-            return False, ""  # la dibuja su plantilla en el montaje
         if ctx.meta.origen.get(f"imagen:{i}", "generado") != "generado":
             return (not previas, "falta el fichero de la pieza manual/fijada")
         if not previas:
             return True, "no existe"
-        pedido = self.pedido(ctx, guion, leer_storyboard(ctx), i)
-        if isinstance(pedido, int):
-            return True, f"depende de imagen:{pedido}"
         previa = ctx.meta.imagenes.get(f"{i:02d}")
         if previa is None:
             return True, "pendiente de regenerar"
-        if previa != pedido[2]:
+        if previa != self.pedido(ctx, g, i, leer_revision(ctx))[2]:
             return True, "cambio su prompt, su ficha, su referencia o el modelo"
         return False, ""
 
-    def escenas_pendientes(self, ctx: Contexto) -> list[int]:
-        g, sb = self._guion(ctx), leer_storyboard(ctx)
-        n = len(g.escenas)
-        return [
-            i for i in range(1, n + 1) if not animada(sb, n, i) and self.estado_escena(ctx, g, i)[0]
-        ]
+    def pendientes(self, ctx: Contexto) -> list[int]:
+        g = ctx.guion()
+        return [i for i in range(1, len(g.frases) + 1) if self.estado_escena(ctx, g, i)[0]]
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         if ctx.cfg.imagenes.proveedor == "fake":
             return 0.0
-        g = ctx.cfg.guion
-        n = (g.escenas_min + g.escenas_max) // 2 if incierto else len(self.escenas_pendientes(ctx))
-        return n * ctx.cfg.precios.imagen_usd
+        n = 8 if incierto else len(self.pendientes(ctx))
+        return n * ctx.cfg.precios.imagen_usd * (1.25 if ctx.cfg.imagenes.revisar else 1)
 
     def run(self, ctx: Contexto) -> Coste:
-        guion, c = self._guion(ctx), ctx.cfg.imagenes
-        sb = leer_storyboard(ctx)
-        prov: ImageProvider = ctx.proveedor("images", c.proveedor)
-        n = len(guion.escenas)
-        for sobra in ficheros(ctx.carpeta, "img_*"):  # escenas que ya no existen o son animadas
-            k = int(sobra.stem.split("_")[1])
-            if k > n or (animada(sb, n, k) and ctx.meta.origen.get(f"imagen:{k}") is None):
+        g, c = ctx.guion(), ctx.cfg.imagenes
+        n = len(g.frases)
+        for sobra in ficheros(ctx.carpeta, "img_*"):  # frases que ya no existen
+            if int(sobra.stem.split("_")[1]) > n:
                 sobra.unlink()
+        hechas = self._generar(
+            ctx, g, [i for i in range(1, n + 1) if self.estado_escena(ctx, g, i)[0]]
+        )
+        total = hechas.usd
+        if c.revisar and hechas.detalle:
+            total += self._revisar(ctx, g, [int(x) for x in hechas.detalle.split(",")])
+        return Coste(usd=total)
 
-        def una(i: int) -> Coste:
+    def _generar(self, ctx: Contexto, g: Guion, pedidas: list[int]) -> Coste:
+        """Genera las imagenes pedidas por oleadas: primero las que no usan como referencia otra
+        imagen pendiente. `detalle` = numeros generados, separados por comas."""
+        prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
+        rev = leer_revision(ctx)
+
+        def una(i: int) -> float:
             clave = f"{i:02d}"
-            previas = ficheros(ctx.carpeta, f"img_{clave}.*")
             origen = ctx.meta.origen.get(f"imagen:{i}", "generado")
             if origen != "generado":  # manual/fijada: nunca se regenera ni se sobrescribe
-                if not previas:
-                    raise ConfigError(
-                        f"imagen:{i} es {origen} pero falta img_{clave}.*: usa `reel soltar imagen:{i}` "
-                        f"para volver a generarla o `reel usar imagen:{i} <archivo>`"
-                    )
-                ctx.log.info("imagen %s: %s, no se regenera", clave, origen)
-                return Coste()
-            pedido = self.pedido(ctx, guion, sb, i)
-            if isinstance(pedido, int):  # no pasa: su referencia es de la primera fase
-                raise ProviderError(f"falta la imagen de referencia img_{pedido:02d}")
-            prompt, refs, h = pedido
-            if previas and ctx.meta.imagenes.get(clave) == h:
-                ctx.log.info("imagen %s: saltada (huella igual)", clave)
-                return Coste()
-            for p in previas:
+                if not ficheros(ctx.carpeta, f"img_{clave}.*"):
+                    raise ConfigError(f"imagen:{i} es {origen} pero falta img_{clave}.*: usa "
+                                      f"`reel soltar imagen:{i}` o `reel usar imagen:{i} <archivo>`")  # fmt: skip
+                return 0.0
+            prompt, refs, h = self.pedido(ctx, g, i, rev)
+            for p in ficheros(ctx.carpeta, f"img_{clave}.*"):
                 p.unlink()
             ctx.log.info("imagen %s: generando (%d referencias)", clave, len(refs))
-            img = prov.generar(prompt, ctx.ruta(f"img_{clave}"), refs)
+            try:
+                img = prov.generar(prompt, ctx.ruta(f"img_{clave}"), refs)
+            except ProviderError as e:
+                raise ProviderError(f"Imagen de la frase {i}: {e}. Las ya generadas se conservan: "
+                                    "vuelve a lanzar para reanudar") from e  # fmt: skip
+            limpiar(img.ruta)
             with ctx.lock:  # se guarda ya: si otra falla, esta no se repite al reanudar
                 ctx.meta.imagenes[clave] = h
                 ctx.guardar_meta()
-            return img.coste
+            return img.coste.usd
 
-        def con_contexto(i: int) -> Coste:
+        generadas = [
+            i for i in pedidas if ctx.meta.origen.get(f"imagen:{i}", "generado") == "generado"
+        ]
+        total = _por_oleadas(g, pedidas, una, ctx.cfg.imagenes.paralelo)
+        return Coste(usd=total, detalle=",".join(map(str, generadas)))
+
+    def _revisar(self, ctx: Contexto, g: Guion, nuevas: list[int]) -> float:
+        rutas = [ficheros(ctx.carpeta, f"img_{i:02d}.*")[0] for i in range(1, len(g.frases) + 1)]
+        hoja(rutas, ctx.ruta(".hoja_imagenes.png"))
+        guion = "\n".join(f"{i}. {f.texto}" for i, f in enumerate(g.frases, 1))
+        llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)
+        r = llm.completar(
+            REVISOR, f"Guion:\n{guion}\n\nImagenes nuevas: {nuevas}", ctx.ruta(".hoja_imagenes.png")
+        )
+        try:
+            respuesta = Revision.model_validate(extraer_json(r.texto))
+        except ValueError as e:
+            ctx.log.warning("revision: respuesta no valida, sigo sin revisar (%s)", e)
+            return r.coste.usd
+        rev = leer_revision(ctx)
+        pedidos = [p for p in respuesta.rehacer if p.n in nuevas]
+        if respuesta.titular and 1 not in {p.n for p in pedidos}:
+            rev.titular, rev.titular_img = (
+                respuesta.titular,
+                hash_artefacto(ctx.carpeta, "img_01.*"),
+            )
+            ctx.log.info("revision: titular en la franja %s", rev.titular)
+        escribir_atomico(ctx.ruta("revision.json"), rev.model_dump_json(indent=1))
+        if not pedidos:
+            ctx.log.info("revision: imagenes correctas")
+            return r.coste.usd
+        for p in pedidos:
+            ctx.log.info("revision: rehago la %d: %s", p.n, p.motivo)
+            rev.rehacer.append(p)
+            rev.prompts[f"{p.n:02d}"] = g.frases[p.n - 1].imagen
+        escribir_atomico(ctx.ruta("revision.json"), rev.model_dump_json(indent=1))
+        return r.coste.usd + self._generar(ctx, g, sorted(p.n for p in pedidos)).usd
+
+
+def _por_oleadas(g: Guion, pedidas: list[int], una: Callable[[int], float], paralelo: int) -> float:
+    pendientes, total = set(pedidas), 0.0
+    with ThreadPoolExecutor(max_workers=paralelo, thread_name_prefix="img") as ex:
+        while pendientes:
+            listas = sorted(i for i in pendientes if referencia_lugar(g, i) not in pendientes)
+            futuros = [ex.submit(una, i) for i in listas]
             try:
-                return una(i)
-            except ProviderError as e:
-                raise ProviderError(
-                    f"Imagen de la escena {i} ({guion.escenas[i - 1].prompt[:50]}...): {e}. "
-                    "Las ya generadas se conservan: vuelve a lanzar para reanudar"
-                ) from e
-
-        usa_sb = sb is not None and len(sb.escenas) == n
-        segunda = {i for i in range(1, n + 1) if usa_sb and sb and referencia_escenario(sb, i)}
-        dibujadas = {i for i in range(1, n + 1) if animada(sb, n, i)}
-        total = 0.0
-        with ThreadPoolExecutor(max_workers=c.paralelo, thread_name_prefix="img") as ex:
-            # primero las que no dependen de otra imagen; luego las que la usan de referencia
-            primera = [i for i in range(1, n + 1) if i not in segunda | dibujadas]
-            for fase in (primera, sorted(segunda - dibujadas)):
-                futuros = [ex.submit(con_contexto, i) for i in fase]
-                try:
-                    for f in as_completed(futuros):
-                        total += f.result().usd
-                except BaseException:
-                    for f in futuros:  # no se lanzan mas peticiones de pago tras el primer fallo
-                        f.cancel()
-                    raise
-        return Coste(usd=total)
+                total += sum(f.result() for f in futuros)
+            except BaseException:
+                for f in futuros:  # no se lanzan mas peticiones de pago tras el primer fallo
+                    f.cancel()
+                raise
+            pendientes -= set(listas)
+    return total

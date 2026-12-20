@@ -1,13 +1,22 @@
-"""TTS falso: un tono con ffmpeg `sine`, de duracion proporcional al texto."""
+"""TTS falso: un tono con ffmpeg `sine`, de duracion proporcional al texto, y tiempos uniformes."""
 
-import re
 import subprocess
 from pathlib import Path
 
 from ...errores import ProviderError
+from ...modelos import Palabra
 from ..base import Sintesis
 
 PALABRAS_POR_SEGUNDO = 2.9
+
+
+def uniformes(texto: str, total: float) -> list[Palabra]:
+    ws = texto.split()
+    paso = total / max(1, len(ws))
+    return [
+        Palabra(w=w, ini=round(i * paso, 3), fin=round((i + 0.8) * paso, 3))
+        for i, w in enumerate(ws)
+    ]
 
 
 class FakeTTS:
@@ -17,8 +26,7 @@ class FakeTTS:
         pass
 
     def sintetizar(self, texto: str, destino: Path) -> Sintesis:
-        hablado = re.sub(r"<[^>]*>|\[[^\]]*\]", " ", texto)  # sin pausas ni etiquetas
-        dur = max(1.0, len(hablado.split()) / PALABRAS_POR_SEGUNDO)
+        dur = max(1.0, len(texto.split()) / PALABRAS_POR_SEGUNDO)
         cmd = [
             "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur:.2f}",
@@ -27,4 +35,4 @@ class FakeTTS:
         r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         if r.returncode:
             raise ProviderError(f"ffmpeg no pudo generar la voz falsa: {r.stderr.strip()[-300:]}")
-        return Sintesis()
+        return Sintesis(palabras=uniformes(texto, dur))

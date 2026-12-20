@@ -17,26 +17,22 @@ from .errores import ConfigError
 from .http import Http
 from .log import configurar
 from .modelos import Meta, PasoMeta
+from .pasos.animacion import PasoAnimacion
 from .pasos.base import Contexto, Paso
-from .pasos.edicion import PasoEdicion
 from .pasos.guion import PasoGuion
 from .pasos.imagenes import PasoImagenes, PasoPersonaje
 from .pasos.montaje import PasoMontaje
-from .pasos.profundidad import PasoProfundidad
-from .pasos.storyboard import PasoStoryboard
 from .pasos.subtitulos import PasoSubtitulos
-from .pasos.voz import GuionLargo, PasoVoz
+from .pasos.voz import PasoVoz
 
 # El pipeline se declara aqui, en un solo sitio. El orden de ejecucion sale de entradas/salidas.
 PASOS: list[Paso] = [
-    PasoStoryboard(),
     PasoGuion(),
     PasoPersonaje(),
     PasoVoz(),
     PasoSubtitulos(),
-    PasoEdicion(),
     PasoImagenes(),
-    PasoProfundidad(),
+    PasoAnimacion(),
     PasoMontaje(),
 ]
 
@@ -108,17 +104,6 @@ def hasta_paso(pasos: list[Paso], destino: str) -> list[Paso]:
 
 
 def ejecutar(
-    ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
-) -> dict[str, str]:
-    """Ejecuta los pasos; si la voz no cabe y `voz.si_excede = "regenerar"`, rehace el guion una vez."""
-    try:
-        return _ejecutar(ctx, pasos, hasta)
-    except GuionLargo as e:
-        ctx.log.warning("%s", e)
-        return _ejecutar(ctx, pasos, hasta)
-
-
-def _ejecutar(
     ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
 ) -> dict[str, str]:
     """Ejecuta los pasos en cuanto sus dependencias terminan; los independientes van en paralelo."""
@@ -193,7 +178,7 @@ def calcular_plan(ctx: Contexto, pasos: list[Paso] | None = None) -> Plan:
                 motivo_de[n] = "imagenes"
         else:
             motivo = _motivo_paso(ctx, paso, pendiente_dep)
-            if paso.pieza or n in ("subtitulos", "montaje"):
+            if paso.pieza or n in ("subtitulos", "animacion", "montaje"):
                 plan.piezas.append(
                     EstadoPieza(
                         paso.pieza or n,
@@ -227,8 +212,7 @@ def _plan_imagenes(
     ctx: Contexto, paso: PasoImagenes, plan: Plan, incierto: bool, pendiente_dep: str | None
 ) -> None:
     if incierto or not ctx.ruta("guion.json").exists():
-        g = ctx.cfg.guion
-        for i in range(1, (g.escenas_min + g.escenas_max) // 2 + 1):
+        for i in range(1, 9):  # aun sin guion: unas 8 frases
             o = ctx.meta.origen.get(f"imagen:{i}", "generado")
             if o == "generado":
                 plan.piezas.append(
@@ -238,7 +222,7 @@ def _plan_imagenes(
                 plan.piezas.append(EstadoPieza(f"imagen:{i}", o, False))
         return
     guion = ctx.guion()
-    for i in range(1, len(guion.escenas) + 1):
+    for i in range(1, len(guion.frases) + 1):
         pend, motivo = paso.estado_escena(ctx, guion, i)
         o = ctx.meta.origen.get(f"imagen:{i}", "generado")
         plan.piezas.append(EstadoPieza(f"imagen:{i}", o, pend, motivo))

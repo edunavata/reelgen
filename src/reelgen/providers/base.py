@@ -4,7 +4,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
-import numpy as np
 from pydantic import BaseModel
 
 from ..costes import Coste
@@ -18,9 +17,7 @@ class Completado(BaseModel):
 
 class Sintesis(BaseModel):
     coste: Coste = Coste()
-    # Preparado para `/with-timestamps` de ElevenLabs: si el TTS ya da la alineacion,
-    # un paso futuro podra saltarse el Transcriber. Hoy ningun proveedor lo rellena.
-    alineacion: list[Palabra] | None = None
+    palabras: list[Palabra] = []  # tiempos de cada palabra del texto, en el audio escrito
 
 
 class Imagen(BaseModel):
@@ -28,7 +25,7 @@ class Imagen(BaseModel):
     coste: Coste = Coste()
 
 
-class Transcripcion(BaseModel):
+class Alineacion(BaseModel):
     palabras: list[Palabra]
     coste: Coste = Coste()
 
@@ -36,14 +33,16 @@ class Transcripcion(BaseModel):
 class LLMProvider(Protocol):
     nombre: str
 
-    def completar(self, sistema: str, usuario: str) -> Completado: ...
+    def completar(self, sistema: str, usuario: str, imagen: Path | None = None) -> Completado:
+        """`imagen`: un PNG que el modelo ve junto al mensaje (la hoja de revision)."""
+        ...
 
 
 class TTSProvider(Protocol):
     nombre: str
 
     def sintetizar(self, texto: str, destino: Path) -> Sintesis:
-        """Escribe el audio (mp3) en `destino`."""
+        """Escribe el audio (mp3) en `destino` y devuelve los tiempos de cada palabra."""
         ...
 
 
@@ -52,21 +51,21 @@ class ImageProvider(Protocol):
 
     def generar(self, prompt: str, destino: Path, referencias: Sequence[Path] = ()) -> Imagen:
         """`destino` no lleva extension: el proveedor la elige segun lo que reciba.
-        `referencias`: imagenes de entrada (personaje, escenario) que el modelo debe respetar."""
+        `referencias`: imagenes de entrada (personaje, lugar) que el modelo debe respetar."""
         ...
 
 
-class Transcriber(Protocol):
+class Alineador(Protocol):
     nombre: str
 
-    def transcribir(self, audio: Path, idioma: str, pista: str | None = None) -> Transcripcion:
-        """`pista` es el texto esperado (el guion); un proveedor real puede usarlo o ignorarlo."""
+    def alinear(self, audio: Path, texto: str) -> Alineacion:
+        """Tiempos de cada palabra de `texto` en `audio` (voz manual)."""
         ...
 
 
-class DepthEstimator(Protocol):
+class VideoProvider(Protocol):
     nombre: str
 
-    def estimar(self, imagen: Path) -> np.ndarray:
-        """Profundidad relativa (float32, tamano de la imagen): mas alto = mas cerca."""
+    def animar(self, imagen: Path, prompt: str, segundos: int, destino: Path) -> Coste:
+        """Video (mp4) de `segundos` que empieza en `imagen` y hace lo que dice `prompt`."""
         ...

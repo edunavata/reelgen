@@ -33,8 +33,8 @@ def fotogramas(ruta: Path) -> int:
     return int(r.stdout.strip())
 
 
-def silencio_final(ruta: Path, umbral_db: float = -40.0, minimo_s: float = 0.3) -> float | None:
-    """Instante en que empieza el silencio del final del audio; None si acaba sonando."""
+def silencios(ruta: Path, minimo_s: float, umbral_db: float = -38.0) -> list[tuple[float, float]]:
+    """(inicio, fin) de los silencios de al menos `minimo_s` del audio."""
     r = subprocess.run(
         ["ffmpeg", "-nostdin", "-hide_banner", "-i", str(ruta),
          "-af", f"silencedetect=noise={umbral_db}dB:d={minimo_s}", "-f", "null", "-"],
@@ -44,14 +44,11 @@ def silencio_final(ruta: Path, umbral_db: float = -40.0, minimo_s: float = 0.3) 
     )  # fmt: skip
     if r.returncode:
         raise ProviderError(f"ffmpeg no pudo analizar {ruta.name}: {r.stderr.strip()[-300:]}")
-    inicios = re.findall(r"silence_start: (-?[\d.]+)", r.stderr)
-    finales = re.findall(r"silence_end: ([\d.]+)", r.stderr)
-    if not inicios:
-        return None
-    if len(finales) >= len(inicios):  # el ultimo silencio termina: comprueba que es al final
-        if float(finales[-1]) < duracion(ruta) - 0.05:
-            return None
-    return max(0.0, float(inicios[-1]))
+    inicios = [max(0.0, float(x)) for x in re.findall(r"silence_start: (-?[\d.]+)", r.stderr)]
+    finales = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+    if len(finales) < len(inicios):  # acaba en silencio
+        finales.append(duracion(ruta))
+    return list(zip(inicios, finales, strict=True))
 
 
 def correr(cmd: list[str], cwd: Path) -> None:

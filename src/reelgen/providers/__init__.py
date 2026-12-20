@@ -1,7 +1,7 @@
 """Registro de proveedores: (capacidad, nombre) -> "modulo:Clase".
 
 Anadir un proveedor = crear su fichero en providers/<capacidad>/ y anadir una linea aqui.
-Se importan bajo demanda, asi `reel config` no carga torch ni whisper.
+Se importan bajo demanda.
 """
 
 import importlib
@@ -18,10 +18,11 @@ REGISTRO: dict[tuple[str, str], str] = {
     ("tts", "fake"): "reelgen.providers.tts.fake:FakeTTS",
     ("images", "openrouter"): "reelgen.providers.images.openrouter:OpenRouterImages",
     ("images", "fake"): "reelgen.providers.images.fake:FakeImages",
-    ("transcribe", "whisper"): "reelgen.providers.transcribe.whisper:WhisperTranscriber",
-    ("transcribe", "fake"): "reelgen.providers.transcribe.fake:FakeTranscriber",
-    ("depth", "depth_anything"): "reelgen.providers.depth.depth_anything:DepthAnything",
-    ("depth", "fake"): "reelgen.providers.depth.fake:FakeDepth",
+    ("align", "elevenlabs"): "reelgen.providers.align.elevenlabs:ElevenLabsAlineador",
+    ("align", "proporcional"): "reelgen.providers.align.proporcional:Proporcional",
+    ("align", "fake"): "reelgen.providers.align.proporcional:Proporcional",
+    ("video", "openrouter"): "reelgen.providers.video.openrouter:OpenRouterVideo",
+    ("video", "fake"): "reelgen.providers.video.fake:FakeVideo",
 }
 
 

@@ -1,5 +1,0 @@
-{
-  "tamano": [768, 1344],
-  "pagina": [80, 280, 693, 1076],
-  "nota": "rectangulo de la hoja (x0, y0, x1, y1) en pixeles de fondo.png; la espiral ocupa hasta x=112"
-}

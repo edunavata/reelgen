@@ -1,8 +1,4 @@
-# Preset "top5": cuenta atras del 5 al 1, el 1 mas sorprendente.
+# Preset "top5": cuenta atras del 5 al 1, el 1 el mas sorprendente.
 [guion]
-prompt = "top5.md"
-estilo_visual = "vivid editorial photo, bold colors, strong subject, high contrast"
-duracion_min_s = 25
-duracion_max_s = 30
-escenas_min = 10
-escenas_max = 12
+tono = "cuenta atrás del cinco al uno sobre la idea, cada puesto más sorprendente que el anterior y el número uno el que nadie espera. Solo datos bien establecidos. Cada puesto cabe en una o dos frases."
+ejemplo = "Cinco animales que duermen de formas absurdas. Cinco: las nutrias marinas duermen dándose la mano para no separarse con la corriente. Cuatro: los cachalotes duermen de pie, en vertical, como troncos flotando. Tres: los vencejos pueden dormir mientras vuelan. Dos: los delfines duermen con medio cerebro; la otra mitad vigila. Y uno: algunos caracoles pueden pasarse tres años durmiendo si no llueve."
