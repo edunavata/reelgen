@@ -126,5 +126,6 @@ class PasoAnimacion(Paso):
                 ctx.guardar_meta()
             return c.usd
 
-        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="anim") as ex:
+        # en serie: OpenRouter reserva el coste maximo de cada video en curso y con poco saldo da 402
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="anim") as ex:
             return Coste(usd=sum(ex.map(una, sorted(pedidos))))
