@@ -11,3 +11,4 @@ rerun.py
 assets/musica/*.mp3
 assets/sfx/*.mp3
 estado.json
+remotion/node_modules/
