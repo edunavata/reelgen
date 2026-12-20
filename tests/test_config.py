@@ -62,3 +62,15 @@ def test_claves_de_versiones_anteriores_se_ignoran_con_aviso(
     (home / "config.toml").write_text("[parallax]\namplitud = 0.04\n[guion]\nescenas_max = 9\n")
     r = cargar(home=home)
     assert r.ignoradas == ["parallax", "guion.escenas_max"] and "parallax" in caplog.text
+
+
+def test_voz_duracion_max_y_si_excede_configurables(home: Path) -> None:
+    r = cargar(home=home)
+    assert r.cfg.voz.duracion_max_s == 35.0 and r.cfg.voz.si_excede == "regenerar"
+    (home / "config.toml").write_text('[voz]\nduracion_max_s = 25\nsi_excede = "avisar"\n')
+    r = cargar(home=home)
+    assert r.ignoradas == []
+    assert r.cfg.voz.duracion_max_s == 25.0 and r.cfg.voz.si_excede == "avisar"
+    (home / "config.toml").write_text('[voz]\nsi_excede = "otra"\n')
+    with pytest.raises(ConfigError, match="si_excede"):
+        cargar(home=home)

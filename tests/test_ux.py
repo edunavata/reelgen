@@ -233,12 +233,12 @@ def test_coste_estimado_con_proveedores_reales(tmp_path: Path) -> None:
     ctx = Contexto(cfg=Config(), secretos=Secretos(), carpeta=tmp_path, log=logging.getLogger("t"))
     plan = pipeline.calcular_plan(ctx)
     assert plan.pasos == [
-        "guion", "personaje", "voz", "subtitulos", "imagenes", "animacion", "montaje",
+        "guion", "voz", "personaje", "subtitulos", "imagenes", "animacion", "montaje",
     ]  # fmt: skip
     p = Config().precios
-    # voz: ~520 caracteres; imagenes: 8 frases (+25 % de revision) y el retrato; animacion: 3
+    # voz: hasta dos intentos de ~520 caracteres; imagenes: 8 frases (+25 % de revision) y el retrato; animacion: 3
     # clips de 4 s
-    esperado = (520 / 1000 * p.tts_usd_por_1k_caracteres + 8 * p.imagen_usd * 1.25
+    esperado = (2 * 520 / 1000 * p.tts_usd_por_1k_caracteres + 8 * p.imagen_usd * 1.25
                 + p.imagen_usd + 12 * p.video_usd_por_s)  # fmt: skip
     assert plan.coste_usd == pytest.approx(esperado, rel=0.02)
     assert plan.coste_usd > Config().cli.confirmar_si_coste_usd

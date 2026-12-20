@@ -133,3 +133,18 @@ def test_claude_cli_con_imagen_la_manda_en_el_mensaje(
     assert cmd[cmd.index("--output-format") + 1] == "stream-json"
     contenido = json.loads(entrada)["message"]["content"]
     assert contenido[0]["type"] == "image" and contenido[1] == {"type": "text", "text": "mira"}
+
+
+def test_ajuste_guion_se_anade_al_mensaje_y_entra_en_la_huella(tmp_path: Path) -> None:
+    from reelgen import pipeline
+
+    llm = Guionista(valido(), valido())
+    ctx = ctx_con(tmp_path, llm)
+    paso = PasoGuion()
+    assert pipeline.ejecutar(ctx, [paso]) == {"guion": "hecho"}
+    assert pipeline.ejecutar(ctx, [paso]) == {"guion": "saltado"}
+
+    (tmp_path / "ajuste_guion.txt").write_text("Hazlo mas corto: unas 30 palabras.\n")
+    assert pipeline.ejecutar(ctx, [paso]) == {"guion": "hecho"}
+    assert llm.usuarios == ["mi idea", "mi idea\n\nHazlo mas corto: unas 30 palabras."]
+    assert pipeline.ejecutar(ctx, [paso]) == {"guion": "saltado"}

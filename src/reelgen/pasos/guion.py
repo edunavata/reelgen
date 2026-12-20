@@ -57,11 +57,17 @@ class PasoGuion(Paso):
     nombre = "guion"
     pieza = "guion"
     version = VERSION
-    entradas = ("idea.txt",)
+    entradas = ("idea.txt", "ajuste_guion.txt")  # el ajuste lo escribe voz si supera duracion_max_s
     salidas = ("guion.json",)
 
     def proveedor(self, ctx: Contexto) -> str:
         return ctx.cfg.guion.proveedor
+
+    def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
+        h = super().huella_entradas(ctx)
+        if not ctx.ruta("ajuste_guion.txt").exists():
+            del h["ajuste_guion.txt"]
+        return h
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.cfg.guion
@@ -77,6 +83,9 @@ class PasoGuion(Paso):
         llm: LLMProvider = ctx.proveedor("llm", g.proveedor)
         sistema = prompt_sistema(ctx)
         idea = ctx.ruta("idea.txt").read_text(encoding="utf-8").strip()
+        ajuste = ctx.ruta("ajuste_guion.txt")
+        if ajuste.exists() and (extra := ajuste.read_text(encoding="utf-8").strip()):
+            idea += "\n\n" + extra
         usuario, total, errores = idea, 0.0, list[str]()
         for intento in range(g.reintentos + 1):
             r = llm.completar(sistema, usuario)

@@ -7,15 +7,19 @@ from pathlib import Path
 import httpx
 import pytest
 
-from reelgen.config import Config, Secretos, VozCfg
+from reelgen import pipeline
+from reelgen.config import Config, Secretos, VozCfg, cargar
+from reelgen.costes import Coste
 from reelgen.errores import ConfigError
 from reelgen.ffmpeg import duracion
 from reelgen.http import Http
 from reelgen.modelos import Palabra
 from reelgen.pasos.base import Contexto
+from reelgen.pasos.guion import PasoGuion
 from reelgen.pasos.subtitulos import PasoSubtitulos, cortes, leer_palabras
-from reelgen.pasos.voz import PasoVoz, mover, tramos_sin_pausas
+from reelgen.pasos.voz import GuionLargo, PasoVoz, mover, tramos_sin_pausas
 from reelgen.providers.align.proporcional import repartir
+from reelgen.providers.base import Completado
 from reelgen.providers.llm.fake import FakeLLM
 from reelgen.providers.tts.elevenlabs import ElevenLabs, palabras_de
 
@@ -124,3 +128,96 @@ def test_cortes_por_frase() -> None:
     assert cortes(["a b", "c d e"], ps, 0.6) == [(0.0, 2), (2, 4.5 + 0.6)]
     # alineador con otro numero de palabras: reparto proporcional
     assert cortes(["a b", "c d"], ps[:4] + [ps[4]], 0.0)[1][0] == ps[round(2 * 5 / 4)].ini
+
+
+def _ctx_pipeline(tmp_path: Path, **voz: object) -> Contexto:
+    cli: dict[str, object] = {
+        s: {"proveedor": "fake"} for s in ("guion", "voz", "subtitulos", "imagenes")
+    }
+    cli["voz"] = {"proveedor": "fake", **voz}
+    carpeta = pipeline.nueva_carpeta("idea", cli, base=tmp_path)
+    res = cargar(cli=cli, carpeta_video=carpeta)
+    ctx = pipeline.contexto(carpeta, res.cfg, Secretos(), False, False)
+    ctx.log = logging.getLogger("t")
+    return ctx
+
+
+def test_si_excede_regenerar_rehace_una_sola_vez_con_tts_falso(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    ctx = _ctx_pipeline(tmp_path, duracion_max_s=15.0)
+    with caplog.at_level(logging.WARNING, logger=ctx.log.name):
+        estado = pipeline.ejecutar(ctx, [PasoGuion(), PasoVoz()])
+    assert estado == {"guion": "hecho", "voz": "hecho"}
+    ajuste = (ctx.carpeta / "ajuste_guion.txt").read_text()
+    assert "maximo es 15 s" in ajuste and "palabras en total como maximo" in ajuste
+    assert "ya se rehizo una vez" in caplog.text
+
+
+def test_si_excede_regenerar_acorta_el_guion_y_cabe(tmp_path: Path) -> None:
+    class LLMAcortador:
+        nombre = "acortador"
+
+        def __init__(self) -> None:
+            self.llamadas: list[str] = []
+
+        def completar(self, sistema: str, usuario: str, imagen: Path | None = None) -> Completado:
+            self.llamadas.append(usuario)
+            g = json.loads(FakeLLM().completar(sistema, usuario).texto)
+            if "palabras en total como maximo" in usuario:
+                g["frases"] = g["frases"][:3]
+            return Completado(texto=json.dumps(g, ensure_ascii=False), coste=Coste())
+
+    ctx = _ctx_pipeline(tmp_path, duracion_max_s=15.0)
+    llm = LLMAcortador()
+    ctx._proveedores[("llm", "fake")] = llm
+
+    class Retrato(pipeline.PasoPersonaje):
+        def run(self, ctx: Contexto) -> Coste:
+            assert len(ctx.guion().frases) == 3
+            return Coste()
+
+    estado = pipeline.ejecutar(ctx, [PasoGuion(), PasoVoz(), Retrato()])
+    assert estado == {"guion": "hecho", "voz": "hecho", "personaje": "hecho"}
+    assert len(llm.llamadas) == 2
+    assert duracion(ctx.ruta("voz.mp3")) <= 15.0
+
+
+def test_si_excede_avisar_no_regenera(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    ctx = _ctx_pipeline(tmp_path, duracion_max_s=15.0, si_excede="avisar")
+    with caplog.at_level(logging.WARNING, logger=ctx.log.name):
+        estado = pipeline.ejecutar(ctx, [PasoGuion(), PasoVoz()])
+    assert estado == {"guion": "hecho", "voz": "hecho"}
+    assert not ctx.ruta("ajuste_guion.txt").exists()
+    assert "voz.si_excede = avisar" in caplog.text
+
+
+@pytest.mark.parametrize("origen", ["fijado", "manual"])
+def test_guion_fijado_o_manual_nunca_se_rehace(
+    tmp_path: Path, origen: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    ctx = _ctx_pipeline(tmp_path, duracion_max_s=15.0, si_excede="regenerar")
+    ctx.ruta("guion.json").write_text(FakeLLM().completar("", "i").texto)
+    ctx.meta.origen["guion"] = origen
+    with caplog.at_level(logging.WARNING, logger=ctx.log.name):
+        estado = pipeline.ejecutar(ctx, [PasoGuion(), PasoVoz()])
+    assert estado == {"guion": origen, "voz": "hecho"}
+    assert not ctx.ruta("ajuste_guion.txt").exists()
+    assert f"guion {origen}, no se rehace" in caplog.text
+
+
+def test_duracion_se_mide_tras_recortar_pausas(tmp_path: Path) -> None:
+    (tmp_path / "guion.json").write_text(FakeLLM().completar("", "i").texto)
+    ctx = Contexto(
+        cfg=Config(voz=VozCfg(proveedor="fake", duracion_max_s=6.5)),
+        secretos=Secretos(),
+        carpeta=tmp_path,
+        log=logging.getLogger("t"),
+    )
+    ctx._proveedores[("tts", "fake")] = ConPausas()
+    # 7 s crudos > 6.5 s, pero tras recortar la pausa (~6.2 s) <= 6.5 s: no debe lanzar GuionLargo
+    try:
+        PasoVoz().run(ctx)
+    except GuionLargo:
+        pytest.fail("No deberia regenerar si cabe tras recortar pausas")
+    assert not ctx.ruta("ajuste_guion.txt").exists()

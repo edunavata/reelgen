@@ -6,7 +6,7 @@ from typing import Any
 
 from ..artefactos import escribir_atomico, sha
 from ..costes import Coste
-from ..errores import ProviderError
+from ..errores import ProviderError, ReelgenError
 from ..ffmpeg import correr, duracion, silencios
 from ..modelos import Palabra
 from ..providers.base import TTSProvider
@@ -14,6 +14,10 @@ from ..providers.tts.elevenlabs import voice_settings
 from .base import Contexto, Paso
 
 TIEMPOS = ".voz_tiempos.json"
+
+
+class GuionLargo(ReelgenError):
+    """La voz supera duracion_max_s: el pipeline rehace el guion mas corto (una vez)."""
 
 
 def tramos_sin_pausas(
@@ -59,10 +63,19 @@ def recortar_pausas(
             for p in palabras]  # fmt: skip
 
 
+def puede_regenerar(ctx: Contexto) -> bool:
+    return (
+        ctx.cfg.voz.si_excede == "regenerar"
+        and ctx.meta.origen.get("guion", "generado") == "generado"
+        and ctx.meta.origen.get("voz", "generado") == "generado"
+        and not ctx.ruta("ajuste_guion.txt").exists()
+    )
+
+
 class PasoVoz(Paso):
     nombre = "voz"
     pieza = "voz"
-    version = 4
+    version = 5
     entradas = ("guion.json",)
     salidas = ("voz.mp3",)
 
@@ -75,6 +88,7 @@ class PasoVoz(Paso):
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         v = ctx.cfg.voz
         return {"proveedor": v.proveedor, "modelo": v.modelo, "pausa_max_s": v.pausa_max_s,
+                "duracion_max_s": v.duracion_max_s, "si_excede": v.si_excede,
                 "voice_id": v.voice_id or ctx.secretos.elevenlabs_voice_id,
                 "voice_settings": voice_settings(v)}  # fmt: skip
 
@@ -98,7 +112,33 @@ class PasoVoz(Paso):
         escribir_atomico(ctx.ruta(TIEMPOS), json.dumps(
             {"voz": sha(ctx.ruta("voz.mp3").read_bytes()),
              "palabras": [p.model_dump() for p in palabras]}, ensure_ascii=False))  # fmt: skip
-        ctx.log.info(
-            "voz: %.1f s, %.1f s sin las pausas largas", antes, duracion(ctx.ruta("voz.mp3"))
-        )
+        despues = duracion(ctx.ruta("voz.mp3"))
+        ctx.log.info("voz: %.1f s, %.1f s sin las pausas largas", antes, despues)
+        if despues > ctx.cfg.voz.duracion_max_s:
+            self._excede(ctx, despues, len(texto.split()), res.coste)
         return res.coste
+
+    def _excede(self, ctx: Contexto, dur: float, n_palabras: int, coste: Coste) -> None:
+        v = ctx.cfg.voz
+        aviso = f"La voz dura {dur:.1f} s (maximo {v.duracion_max_s:g} s)"
+        ajuste = ctx.ruta("ajuste_guion.txt")
+        origen_guion = ctx.meta.origen.get("guion", "generado")
+        if puede_regenerar(ctx):
+            objetivo = max(1, int(n_palabras * v.duracion_max_s / dur * 0.9))
+            escribir_atomico(
+                ajuste,
+                f"El guion anterior duro {dur:.1f} s de voz y el maximo es {v.duracion_max_s:g} s. "
+                f"Hazlo mas corto: unas {objetivo} palabras en total como maximo, "
+                "conservando el gancho y el remate.\n",
+            )
+            ctx.costes.anadir(self.nombre, coste)
+            ctx.guardar_meta()
+            raise GuionLargo(f"{aviso}: rehago el guion mas corto")
+        motivo = (
+            f"guion {origen_guion}, no se rehace"
+            if origen_guion != "generado"
+            else "ya se rehizo una vez"
+            if ajuste.exists()
+            else "voz.si_excede = avisar"
+        )
+        ctx.log.warning("%s (%s)", aviso, motivo)

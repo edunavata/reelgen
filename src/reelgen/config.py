@@ -56,6 +56,8 @@ class VozCfg(_Seccion):
     use_speaker_boost: bool = True
     speed: float = 1.0  # 0,7-1,2
     pausa_max_s: float = 0.2  # los silencios mas largos de la voz generada se recortan a esto
+    duracion_max_s: float = pydantic.Field(35.0, gt=0, allow_inf_nan=False)
+    si_excede: Literal["regenerar", "avisar"] = "regenerar"
 
 
 class SubtitulosCfg(_Seccion):
@@ -218,7 +220,7 @@ OBSOLETAS = {
         "proveedor_critico", "modelo_critico", "estilo_visual", "si_aviso", "duracion_min_s",
         "duracion_max_s", "palabras_por_segundo", "palabras_min", "palabras_max", "escenas_min",
         "escenas_max", "palabras_escena_min", "palabras_escena_max", "palabras_gancho_max")),
-    *(f"voz.{k}" for k in ("pausa_s", "duracion_max_s", "atempo_max", "si_excede")),
+    *(f"voz.{k}" for k in ("pausa_s", "atempo_max")),
     *(f"subtitulos.{k}" for k in (
         "modelo", "idioma", "palabras_por_grupo", "fuente", "escala_activa", "margen_v",
         "color_enfasis", "escala_enfasis", "umbral_coincidencia")),

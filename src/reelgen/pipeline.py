@@ -23,13 +23,13 @@ from .pasos.guion import PasoGuion
 from .pasos.imagenes import PasoImagenes, PasoPersonaje
 from .pasos.montaje import PasoMontaje
 from .pasos.subtitulos import PasoSubtitulos
-from .pasos.voz import PasoVoz
+from .pasos.voz import GuionLargo, PasoVoz, puede_regenerar
 
 # El pipeline se declara aqui, en un solo sitio. El orden de ejecucion sale de entradas/salidas.
 PASOS: list[Paso] = [
     PasoGuion(),
-    PasoPersonaje(),
     PasoVoz(),
+    PasoPersonaje(),
     PasoSubtitulos(),
     PasoImagenes(),
     PasoAnimacion(),
@@ -42,6 +42,16 @@ def dependencias(pasos: list[Paso]) -> dict[str, set[str]]:
         p.nombre: {q.nombre for q in pasos if q is not p and set(q.salidas) & set(p.entradas)}
         for p in pasos
     }
+
+
+def _dependencias_ejecucion(ctx: Contexto, pasos: list[Paso]) -> dict[str, set[str]]:
+    deps = dependencias(pasos)
+    # Solo tras recortar por --hasta: pedir solo imagenes no debe sintetizar voz.
+    if "voz" in deps and puede_regenerar(ctx):
+        for nombre in ("personaje", "imagenes"):
+            if nombre in deps:
+                deps[nombre].add("voz")
+    return deps
 
 
 def huella(paso: Paso, ctx: Contexto) -> str:
@@ -106,11 +116,23 @@ def hasta_paso(pasos: list[Paso], destino: str) -> list[Paso]:
 def ejecutar(
     ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
 ) -> dict[str, str]:
+    """Ejecuta los pasos; si la voz supera `duracion_max_s` y `si_excede = "regenerar"`,
+    rehace el guion una vez."""
+    try:
+        return _ejecutar(ctx, pasos, hasta)
+    except GuionLargo as e:
+        ctx.log.warning("%s", e)
+        return _ejecutar(ctx, pasos, hasta)
+
+
+def _ejecutar(
+    ctx: Contexto, pasos: list[Paso] | None = None, hasta: str | None = None
+) -> dict[str, str]:
     """Ejecuta los pasos en cuanto sus dependencias terminan; los independientes van en paralelo."""
     pasos = pasos or PASOS
     if hasta:
         pasos = hasta_paso(pasos, hasta)
-    deps = dependencias(pasos)
+    deps = _dependencias_ejecucion(ctx, pasos)
     por_nombre = {p.nombre: p for p in pasos}
     pendientes, hechos = set(por_nombre), set[str]()
     en_curso: dict[Future[str], str] = {}
@@ -155,7 +177,7 @@ def calcular_plan(ctx: Contexto, pasos: list[Paso] | None = None) -> Plan:
     Un paso pendiente hace pendientes a sus dependientes: no se sabe aun si su entrada cambiara.
     """
     pasos = pasos or PASOS
-    deps = dependencias(pasos)
+    deps = _dependencias_ejecucion(ctx, pasos)
     plan = Plan()
     motivo_de: dict[str, str] = {}
     for paso in pasos:
@@ -192,6 +214,11 @@ def calcular_plan(ctx: Contexto, pasos: list[Paso] | None = None) -> Plan:
         if n in motivo_de:
             plan.pasos.append(n)
             plan.coste_usd += paso.coste_estimado(ctx, incierto)
+    if "voz" in plan.pasos and puede_regenerar(ctx):
+        # Reservar el segundo intento antes de confirmar el gasto.
+        plan.coste_usd += sum(
+            p.coste_estimado(ctx, True) for p in pasos if isinstance(p, (PasoGuion, PasoVoz))
+        )
     return plan
 
 
