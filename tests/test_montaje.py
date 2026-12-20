@@ -141,6 +141,30 @@ def test_animacion_reutiliza_el_clip_si_sigue_valiendo(hecho: Contexto) -> None:
     assert segundos_clip(1.2) == 2 and segundos_clip(3.8) == 5
 
 
+def test_montaje_genera_hoja_de_contactos(hecho: Contexto) -> None:
+    pipeline.ejecutar(hecho)
+    assert (hecho.carpeta / "reel.mp4").exists()
+    hoja = hecho.carpeta / "hoja.png"
+    assert hoja.exists()
+    img = cv2.imread(str(hoja))
+    assert img is not None
+    assert img.shape[1] == 8 * 240
+
+
+def test_montaje_sigue_si_falla_la_hoja(
+    hecho: Contexto, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fallo(*_args: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(montaje, "generar_hoja", fallo)
+    with caplog.at_level("WARNING", logger="reelgen"):
+        pipeline.ejecutar(hecho)
+    assert (hecho.carpeta / "reel.mp4").exists()
+    assert not (hecho.carpeta / "hoja.png").exists()
+    assert "hoja.png" in caplog.text
+
+
 def test_sin_remotion_instalado_error_accionable(
     hecho: Contexto, monkeypatch: pytest.MonkeyPatch
 ) -> None:

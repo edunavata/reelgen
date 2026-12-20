@@ -152,6 +152,16 @@ def renderizar(ctx: Contexto, props: dict[str, Any], destino: Path) -> None:
         raise ProviderError(f"Remotion fallo:\n{(r.stderr or r.stdout).strip()[-1500:]}")
 
 
+def generar_hoja(video: Path, destino: Path, seg: float) -> None:
+    """Genera la hoja de contactos del reel: 1 fps, 8 columnas y 240 px de ancho por celda."""
+    filas = max(1, math.ceil(seg / 8))
+    correr(
+        ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+         "-vf", f"fps=1,scale=240:-1,tile=8x{filas}", "-frames:v", "1", str(destino)],
+        video.parent,
+    )  # fmt: skip
+
+
 class PasoMontaje(Paso):
     nombre = "montaje"
     version = 9
@@ -186,5 +196,10 @@ class PasoMontaje(Paso):
                 "-b:a", "192k", ".reel.tmp.mp4"], ctx.carpeta)  # fmt: skip
         ctx.ruta(".reel.tmp.mp4").replace(ctx.ruta("reel.mp4"))
         crudo.unlink()
-        ctx.log.info("montaje: reel.mp4 (%.1f s)", duracion(ctx.ruta("reel.mp4")))
+        seg = duracion(ctx.ruta("reel.mp4"))
+        ctx.log.info("montaje: reel.mp4 (%.1f s)", seg)
+        try:
+            generar_hoja(ctx.ruta("reel.mp4"), ctx.ruta("hoja.png"), seg)
+        except Exception as e:  # el reel ya esta hecho: un fallo aqui no debe abortar el paso
+            ctx.log.warning("montaje: no se pudo generar hoja.png (%s)", e)
         return Coste()
