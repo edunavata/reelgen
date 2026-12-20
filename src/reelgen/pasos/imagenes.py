@@ -13,6 +13,7 @@ import numpy as np
 
 from ..artefactos import escribir_atomico, ficheros, hash_artefacto, sha_json
 from ..costes import Coste
+from ..direccion import exigir_direccion
 from ..errores import ConfigError, ProviderError
 from ..modelos import Guion, Revision
 from ..providers.base import ImageProvider, LLMProvider
@@ -78,7 +79,7 @@ def referencia_lugar(g: Guion, i: int) -> int | None:
     lugar = g.frases[i - 1].lugar.strip().lower()
     if not lugar:
         return None
-    return next((j for j in range(i - 1, 0, -1) if g.frases[j - 1].lugar.strip().lower() == lugar),
+    return next((j for j in range(i - 1, 0, -1) if g.frases[j - 1].requiere_imagen and g.frases[j - 1].lugar.strip().lower() == lugar),
                 None)  # fmt: skip
 
 
@@ -95,11 +96,11 @@ def prompt_de(g: Guion, i: int, rev: Revision) -> str:
     return nuevo if nuevo and rev.prompts.get(clave) == f.imagen else f.imagen
 
 
-def hoja(rutas: list[Path], destino: Path) -> None:
+def hoja(rutas: list[Path | None], destino: Path) -> None:
     """Rejilla numerada (4 columnas) para la revision."""
     celdas = []
     for i, r in enumerate(rutas, 1):
-        im = cv2.imread(str(r))
+        im = cv2.imread(str(r)) if r else None
         im = cv2.resize(im if im is not None else np.zeros((640, 360, 3), np.uint8), (360, 640))
         cv2.rectangle(im, (0, 0), (90, 70), (0, 0, 0), -1)
         cv2.putText(im, str(i), (12, 56), cv2.FONT_HERSHEY_SIMPLEX, 2, (255, 255, 255), 4)
@@ -122,24 +123,38 @@ class PasoPersonaje(Paso):
     def proveedor(self, ctx: Contexto) -> str:
         return ctx.cfg.imagenes.proveedor
 
+    def ficha(self, g: Guion) -> str | None:
+        if any(f.visual for f in g.frases) and not any(
+            f.personaje and f.requiere_imagen for f in g.frases
+        ):
+            return None
+        return g.personaje
+
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
-        return {"ficha": ctx.guion().personaje}  # cambiar una frase no rehace el retrato
+        return {"ficha": self.ficha(ctx.guion())}  # cambiar una frase no rehace el retrato
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         i = ctx.cfg.imagenes
         return {"proveedor": i.proveedor, "modelo": i.modelo, "estilo": i.estilo}
 
     def salida_valida(self, ctx: Contexto) -> bool:
-        return not ctx.guion().personaje or retrato(ctx) is not None
+        return not self.ficha(ctx.guion()) or retrato(ctx) is not None
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
-        return 0.0 if ctx.cfg.imagenes.proveedor == "fake" else ctx.cfg.precios.imagen_usd
+        if (
+            ctx.cfg.imagenes.proveedor == "fake"
+            or ctx.cfg.guion.visual == "local"
+            or (not incierto and ctx.ruta("guion.json").exists() and not self.ficha(ctx.guion()))
+        ):
+            return 0.0
+        return ctx.cfg.precios.imagen_usd
 
     def run(self, ctx: Contexto) -> Coste:
+        g = ctx.guion()
+        exigir_direccion(g, ctx.cfg, ctx.carpeta)
         for viejo in ficheros(ctx.carpeta, "personaje.*"):
             viejo.unlink()
-        g = ctx.guion()
-        if not g.personaje:
+        if not self.ficha(g):
             ctx.log.info("personaje: la historia no tiene protagonista")
             return Coste()
         prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
@@ -166,8 +181,10 @@ class PasoImagenes(Paso):
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.guion()  # el texto narrado no afecta a las imagenes
-        return {"frases": [f.model_dump(include={"imagen", "personaje", "lugar"}) for f in g.frases],
-                "ficha": g.personaje, "retrato": hash_artefacto(ctx.carpeta, "personaje.*")}  # fmt: skip
+        return {"frases": [
+            f.model_dump(include={"imagen", "personaje", "lugar"}) if f.requiere_imagen else None
+            for f in g.frases
+        ], "ficha": g.personaje, "retrato": hash_artefacto(ctx.carpeta, "personaje.*")}  # fmt: skip
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         i = ctx.cfg.imagenes
@@ -175,8 +192,11 @@ class PasoImagenes(Paso):
                 "estilo": i.estilo, "revisar": i.revisar}  # fmt: skip
 
     def salida_valida(self, ctx: Contexto) -> bool:
-        n = len(ctx.guion().frases)
-        return all(ficheros(ctx.carpeta, f"img_{i:02d}.*") for i in range(1, n + 1))
+        return all(
+            ficheros(ctx.carpeta, f"img_{i:02d}.*")
+            for i, frase in enumerate(ctx.guion().frases, 1)
+            if frase.requiere_imagen
+        )
 
     def pedido(self, ctx: Contexto, g: Guion, i: int, rev: Revision) -> tuple[str, list[Path], str]:
         """(prompt final, referencias, huella) de la frase i."""
@@ -202,6 +222,8 @@ class PasoImagenes(Paso):
 
     def estado_escena(self, ctx: Contexto, g: Guion, i: int) -> tuple[bool, str]:
         """(pendiente, motivo) de la imagen de la frase i, segun su origen y su huella."""
+        if not g.frases[i - 1].requiere_imagen:
+            return False, "escena local"
         previas = ficheros(ctx.carpeta, f"img_{i:02d}.*")
         if ctx.meta.origen.get(f"imagen:{i}", "generado") != "generado":
             return (not previas, "falta el fichero de la pieza manual/fijada")
@@ -219,7 +241,7 @@ class PasoImagenes(Paso):
         return [i for i in range(1, len(g.frases) + 1) if self.estado_escena(ctx, g, i)[0]]
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
-        if ctx.cfg.imagenes.proveedor == "fake":
+        if ctx.cfg.imagenes.proveedor == "fake" or ctx.cfg.guion.visual == "local":
             return 0.0
         n = 8 if incierto else len(self.pendientes(ctx))
         return n * ctx.cfg.precios.imagen_usd * (1.25 if ctx.cfg.imagenes.revisar else 1)
@@ -227,7 +249,11 @@ class PasoImagenes(Paso):
     def escenas_reutilizadas(
         self, ctx: Contexto
     ) -> Iterable[tuple[int, Literal["cache", "manual", "fijado"]]]:
-        return ((i, self._origen_cache(ctx, i)) for i in range(1, len(ctx.guion().frases) + 1))
+        return (
+            (i, self._origen_cache(ctx, i))
+            for i, f in enumerate(ctx.guion().frases, 1)
+            if f.requiere_imagen
+        )
 
     @staticmethod
     def _origen_cache(ctx: Contexto, i: int) -> Literal["cache", "manual", "fijado"]:
@@ -236,12 +262,15 @@ class PasoImagenes(Paso):
 
     def run(self, ctx: Contexto) -> Coste:
         g, c = ctx.guion(), ctx.cfg.imagenes
+        exigir_direccion(g, ctx.cfg, ctx.carpeta)
         n = len(g.frases)
         for sobra in ficheros(ctx.carpeta, "img_*"):  # frases que ya no existen
             if int(sobra.stem.split("_")[1]) > n:
                 sobra.unlink()
         pedidas = []
-        for i in range(1, n + 1):
+        for i, frase in enumerate(g.frases, 1):
+            if not frase.requiere_imagen:
+                continue
             if self.estado_escena(ctx, g, i)[0]:
                 pedidas.append(i)
             else:
@@ -257,6 +286,8 @@ class PasoImagenes(Paso):
     ) -> Coste:
         """Genera las imagenes pedidas por oleadas: primero las que no usan como referencia otra
         imagen pendiente. `detalle` = numeros generados, separados por comas."""
+        if not pedidas:
+            return Coste()
         prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
         rev = leer_revision(ctx)
 
@@ -293,7 +324,10 @@ class PasoImagenes(Paso):
         return Coste(usd=total, detalle=",".join(map(str, generadas)))
 
     def _revisar(self, ctx: Contexto, g: Guion, nuevas: list[int]) -> float:
-        rutas = [ficheros(ctx.carpeta, f"img_{i:02d}.*")[0] for i in range(1, len(g.frases) + 1)]
+        rutas = [
+            next(iter(ficheros(ctx.carpeta, f"img_{i:02d}.*")), None) if f.requiere_imagen else None
+            for i, f in enumerate(g.frases, 1)
+        ]
         hoja(rutas, ctx.ruta(".hoja_imagenes.png"))
         guion = "\n".join(f"{i}. {f.texto}" for i, f in enumerate(g.frases, 1))
         llm: LLMProvider = ctx.proveedor("llm", ctx.cfg.guion.proveedor)

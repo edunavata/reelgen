@@ -17,8 +17,8 @@ Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/dem
 - [x] 3 · Biblioteca 2D y MP4 de 18 s, 1080 × 1920. Inspeccionados seis fotogramas de la [hoja 2D](videos/demos-visuales/hoja-2d.png). [MP4 de motion graphics](videos/demos-visuales/motion-2d.mp4).
 - [x] 4 · ThreeCanvas y cámara por fotograma, calendario con páginas y texturas locales, pila con caída y rebotes analíticos, giro de objetos y partículas reproducibles. Inspeccionada la [hoja 3D](videos/demos-visuales/hoja-3d.png). [MP4 de 14 s a 720 × 1280](videos/demos-visuales/motion-3d.mp4).
 - [x] 5 · Comparación renderizada, aislada y medida. [Fotogramas comparados](videos/demos-visuales/experimento/hoja.png).
-- [ ] 6 · Capas híbridas.
-- [ ] 7 · Dirección visual opcional en el guion y presupuesto.
+- [x] 6 · Contrato validado por frase y composición de imagen, vídeo local y capas 2D/3D en el reloj de los subtítulos. La escena acepta un fondo y un segundo medio insertado.
+- [x] 7 · Direcciones `clasico`, `local` y `mixto` en la CLI. El guionista recibe catálogo e inventario, y el pipeline comprueba los medios solicitados y el presupuesto estimado. Los proveedores de imagen y vídeo se omiten cuando la escena usa solo recursos locales.
 - [ ] 8 · Caché, telemetría y pruebas de compatibilidad.
 - [ ] 9 · Reel de Dani, inspección de fotogramas y correcciones.
 
@@ -35,3 +35,5 @@ Tres variantes del mismo pedido. Cada render duró 3 s a 540 × 960 y 30 fps. El
 | [Composición híbrida](videos/demos-visuales/experimento/Hibrida.mp4) | 9,30 s | 106 | La pizza tridimensional distingue el remate y el sello comunica la acción. Requiere WebGL y encuadre de capas. |
 
 Las tres ejecuciones produjeron MP4. El render aislado detectó que Chromium intentaba descargarse si faltaba una ruta explícita. El script ahora recibe el ejecutable ya instalado y usa un namespace sin red, directorios de código y dependencias de solo lectura y un entorno vacío. La composición de producción recibe JSON validado. El código de prueba queda en `remotion/experimentos/`.
+
+Siguiente tarea: materializar las escenas declarativas como clips con huella individual, permitir su regeneración y validar con una narración local de Dani.

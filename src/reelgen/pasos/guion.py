@@ -11,6 +11,7 @@ import pydantic
 from ..artefactos import escribir_atomico, sha
 from ..config import raiz
 from ..costes import Coste
+from ..direccion import errores_direccion, texto_direccion
 from ..errores import ConfigError, ProviderError
 from ..modelos import Guion, errores_de_guion
 from ..providers.base import LLMProvider
@@ -30,11 +31,14 @@ def plantilla(ctx: Contexto) -> str:
 def prompt_sistema(ctx: Contexto) -> str:
     g = ctx.cfg.guion
     lista = lista_animos() or ["curioso", "humor", "tension", "relajado"]
-    return str(
+    sistema = str(
         jinja2.Template(plantilla(ctx)).render(
             tono=g.tono, ejemplo=g.ejemplo, animos=", ".join(lista)
         )
     )
+    if g.visual != "clasico":
+        sistema += "\n\n" + texto_direccion(ctx.cfg, ctx.carpeta)
+    return sistema
 
 
 def extraer_json(texto: str) -> dict[str, Any]:
@@ -72,8 +76,11 @@ class PasoGuion(Paso):
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.cfg.guion
-        return {"proveedor": g.proveedor, "modelo": g.modelo_activo, "prompt": sha(plantilla(ctx)),
-                "tono": g.tono, "ejemplo": g.ejemplo, "animos": lista_animos()}  # fmt: skip
+        h = {"proveedor": g.proveedor, "modelo": g.modelo_activo, "prompt": sha(plantilla(ctx)),
+             "tono": g.tono, "ejemplo": g.ejemplo, "animos": lista_animos()}  # fmt: skip
+        if g.visual != "clasico":
+            h["direccion"] = sha(texto_direccion(ctx.cfg, ctx.carpeta))
+        return h
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
         return 0.05 if ctx.cfg.guion.proveedor == "openrouter" else 0.0
@@ -94,6 +101,8 @@ class PasoGuion(Paso):
             )  # fmt: skip
             total += r.coste.usd
             guion, errores = parsear(r.texto)
+            if guion and not errores:
+                errores = errores_direccion(guion, ctx.cfg, ctx.carpeta)
             if guion and not errores:
                 escribir_atomico(ctx.ruta("guion.json"), guion.model_dump_json(indent=2))
                 ctx.meta.prompt_guion = sha(sistema)

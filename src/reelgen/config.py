@@ -44,6 +44,8 @@ class GuionCfg(_Seccion):
     )
     ejemplo: str = ""  # un guion bueno de otra idea, en el mismo formato
     reintentos: int = 2
+    visual: Literal["clasico", "local", "mixto"] = "clasico"
+    presupuesto_visual_usd: float = pydantic.Field(0.30, ge=0, allow_inf_nan=False)
 
     @property
     def modelo_activo(self) -> str:

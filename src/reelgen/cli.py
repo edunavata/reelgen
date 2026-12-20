@@ -5,7 +5,7 @@ import json
 import re
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, Any, ParamSpec, TypeVar
+from typing import Annotated, Any, Literal, ParamSpec, TypeVar
 
 import typer
 from rich.console import Console
@@ -92,7 +92,9 @@ Video = Annotated[
 ]
 
 
-def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str, Any]:
+def _overrides(
+    formato: str | None, llm: str | None, dry_run: bool, visual: str | None = None
+) -> dict[str, Any]:
     o: dict[str, Any] = {}
     if formato:
         o["formato"] = formato
@@ -101,6 +103,8 @@ def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str,
             o[seccion] = {"proveedor": "fake"}
     elif llm:
         o.setdefault("guion", {})["proveedor"] = llm
+    if visual:
+        o.setdefault("guion", {})["visual"] = visual
     return o
 
 
@@ -126,6 +130,10 @@ def generar(
         str | None, typer.Option(help="Guion y revisión de imágenes con claude, codex u openrouter")
     ] = None,
     dry_run: DryRun = False,
+    visual: Annotated[
+        Literal["clasico", "local", "mixto"] | None,
+        typer.Option(help="Dirección visual: clásica, procedural local o con presupuesto mixto"),
+    ] = None,
     hasta: Annotated[
         str | None,
         typer.Option(
@@ -140,7 +148,7 @@ def generar(
     debug: Debug = False,
 ) -> None:
     """Crea un video a partir de una idea."""
-    cli = _overrides(formato, llm, dry_run)
+    cli = _overrides(formato, llm, dry_run, visual)
     if hasta:
         pipeline.hasta_paso(pipeline.PASOS, hasta)  # valida el nombre antes de crear carpeta
     if revisar and not acciones.es_tty():

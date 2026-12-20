@@ -8,7 +8,8 @@ from typing import Any, Literal
 
 from ..artefactos import ficheros, hash_artefacto, sha_json
 from ..costes import Coste
-from ..errores import ProviderError
+from ..direccion import exigir_direccion, presupuesto_imagenes
+from ..errores import ConfigError, ProviderError
 from ..modelos import Guion
 from ..providers.base import VideoProvider
 from .base import Contexto, Paso
@@ -45,7 +46,7 @@ class PasoAnimacion(Paso):
         tramos = cortes([f.texto for f in g.frases], leer_palabras(ctx), ctx.cfg.montaje.cola_s)
         a, out = ctx.cfg.animacion, {}
         for i, (f, (d, h)) in enumerate(zip(g.frases, tramos, strict=True), 1):
-            if f.animacion:
+            if f.requiere_animacion:
                 img = hash_artefacto(ctx.carpeta, f"img_{i:02d}.*")
                 out[f"{i:02d}"] = (
                     sha_json([img, f.animacion, a.modelo, a.resolucion]),
@@ -71,7 +72,11 @@ class PasoAnimacion(Paso):
         return ((int(clave), "cache") for clave in self.pedidos(ctx))
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
-        if ctx.cfg.animacion.proveedor == "fake" or not ctx.cfg.animacion.activa:
+        if (
+            ctx.cfg.animacion.proveedor == "fake"
+            or not ctx.cfg.animacion.activa
+            or ctx.cfg.guion.visual == "local"
+        ):
             return 0.0
         if incierto or not ctx.ruta("palabras.json").exists():
             return 3 * 4 * ctx.cfg.precios.video_usd_por_s
@@ -87,6 +92,11 @@ class PasoAnimacion(Paso):
         if not pedidos:
             return Coste()
         g = ctx.guion()
+        exigir_direccion(g, ctx.cfg, ctx.carpeta)
+        if ctx.cfg.guion.visual == "mixto" and ctx.cfg.animacion.proveedor != "fake":
+            video = sum(s for _, s in pedidos.values()) * ctx.cfg.precios.video_usd_por_s
+            if presupuesto_imagenes(g, ctx.cfg) + video > ctx.cfg.guion.presupuesto_visual_usd:
+                raise ConfigError("La duración medida de los clips supera el presupuesto visual")
         prov: VideoProvider = ctx.proveedor("video", ctx.cfg.animacion.proveedor)
 
         def una(clave: str) -> float:
