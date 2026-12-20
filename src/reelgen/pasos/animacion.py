@@ -85,13 +85,15 @@ class PasoAnimacion(Paso):
 
     def run(self, ctx: Contexto) -> Coste:
         pedidos = self.pedidos(ctx)
-        for sobra in ficheros(ctx.carpeta, "anim_*"):  # frases que ya no se animan
-            if sobra.stem.split("_")[1] not in pedidos:
+        g = ctx.guion()
+        escenas_declarativas = {f"{i:02d}" for i, frase in enumerate(g.frases, 1) if frase.visual}
+        for sobra in ficheros(ctx.carpeta, "anim_*"):  # clips antiguos de frases clásicas
+            clave = sobra.stem.split("_")[1]
+            if clave not in pedidos and clave not in escenas_declarativas:
                 sobra.unlink()
-                ctx.meta.animaciones.pop(sobra.stem.split("_")[1], None)
+                ctx.meta.animaciones.pop(clave, None)
         if not pedidos:
             return Coste()
-        g = ctx.guion()
         exigir_direccion(g, ctx.cfg, ctx.carpeta)
         if ctx.cfg.guion.visual == "mixto" and ctx.cfg.animacion.proveedor != "fake":
             video = sum(s for _, s in pedidos.values()) * ctx.cfg.precios.video_usd_por_s

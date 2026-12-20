@@ -1,5 +1,5 @@
 import { Composition } from "remotion";
-import { Reel, type ReelProps } from "./Reel";
+import { Reel, EscenaVisual, type EscenaProps, type ReelProps } from "./Reel";
 import { Demo2D, muestras2D } from "./visual/Demo2D";
 import { Demo3D, muestras3D } from "./visual/Demo3D";
 
@@ -8,6 +8,11 @@ const vacio: ReelProps = {
   planos: [], frases: [], palabras: [], golpes: [], pop: null, volSfx: 0.35,
   cambios: [], whoosh: null, volWhoosh: 0.15,
   subtitulos: { tamano: 84, color: "#FFD60A", mayusculas: true, combinarMs: 700 },
+};
+
+const escenaVacia: EscenaProps = {
+  plano: { img: "", video: null, desde: 0, hasta: 3, cerca: false },
+  fps: 30, duracion: 90,
 };
 
 export const Root = () => (
@@ -20,6 +25,13 @@ export const Root = () => (
     fps={30}
     durationInFrames={90}
     defaultProps={vacio}
+    calculateMetadata={({ props }) => ({ durationInFrames: props.duracion, fps: props.fps })}
+  />
+  <Composition
+    id="EscenaVisual"
+    component={EscenaVisual}
+    width={1080} height={1920} fps={30} durationInFrames={90}
+    defaultProps={escenaVacia}
     calculateMetadata={({ props }) => ({ durationInFrames: props.duracion, fps: props.fps })}
   />
   <Composition id="Demo2D" component={Demo2D} width={1080} height={1920} fps={30} durationInFrames={90 * muestras2D.length} />

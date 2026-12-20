@@ -152,10 +152,12 @@ class PasoPersonaje(Paso):
     def run(self, ctx: Contexto) -> Coste:
         g = ctx.guion()
         exigir_direccion(g, ctx.cfg, ctx.carpeta)
-        for viejo in ficheros(ctx.carpeta, "personaje.*"):
-            viejo.unlink()
-        if not self.ficha(g):
-            ctx.log.info("personaje: la historia no tiene protagonista")
+        ficha = self.ficha(g)
+        if ficha or all(f.visual is None for f in g.frases):
+            for viejo in ficheros(ctx.carpeta, "personaje.*"):
+                viejo.unlink()
+        if not ficha:
+            ctx.log.info("personaje: el plan no requiere retrato")
             return Coste()
         prov: ImageProvider = ctx.proveedor("images", ctx.cfg.imagenes.proveedor)
         try:

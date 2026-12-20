@@ -10,6 +10,7 @@ from .modelos import Meta
 from .pasos.base import leer_guion
 
 PIEZA_RE = re.compile(r"^(guion|personaje|voz|musica|imagen:(\d+))$")
+ESCENA_RE = re.compile(r"escena:(\d+)")
 PASOS = ("guion", "personaje", "voz", "subtitulos", "imagenes", "animacion", "montaje")
 # piezas con un paso propio; las imagenes se gestionan por frase
 GENERABLES = ("guion", "personaje", "voz")
@@ -20,10 +21,17 @@ def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
     t = texto.strip().lower()
     if admitir_pasos and t in PASOS:
         return t
+    if admitir_pasos and (escena := ESCENA_RE.fullmatch(t)):
+        n = int(escena[1])
+        if n < 1:
+            raise ConfigError("Las escenas se numeran desde 1: escena:1")
+        return f"escena:{n}"
     m = PIEZA_RE.match(t)
     if not m:
         validas = "guion, personaje, voz, imagen:N, musica" + (
-            ", " + ", ".join(p for p in PASOS if p not in GENERABLES) if admitir_pasos else ""
+            ", escena:N, " + ", ".join(p for p in PASOS if p not in GENERABLES)
+            if admitir_pasos
+            else ""
         )
         raise ConfigError(f"Pieza '{texto}' desconocida. Piezas: {validas}")
     if m.group(2):
@@ -36,7 +44,9 @@ def parsear(texto: str, *, admitir_pasos: bool = False) -> str:
 
 def es_pieza(texto: str, *, admitir_pasos: bool = False) -> bool:
     t = texto.strip().lower()
-    return bool(PIEZA_RE.match(t)) or (admitir_pasos and t in PASOS)
+    return bool(PIEZA_RE.match(t)) or (
+        admitir_pasos and (t in PASOS or bool(ESCENA_RE.fullmatch(t)))
+    )
 
 
 def origen(meta: Meta, pieza: str) -> str:
@@ -188,6 +198,16 @@ def marcar_para_rehacer(carpeta: Path, meta: Meta, pieza: str) -> list[str]:
         raise ConfigError(
             "La musica no se genera: usa reel usar musica <archivo> o reel soltar musica"
         )
+    if pieza.startswith("escena:"):
+        numero = num_imagen(pieza)
+        frases = leer_guion(carpeta / "guion.json").frases
+        if numero > len(frases) or frases[numero - 1].visual is None:
+            raise ConfigError(
+                f"{pieza} no tiene un plan visual local. Para una imagen usa imagen:N"
+            )
+        meta.visuales.pop(f"{numero:02d}", None)
+        meta.pasos.pop("montaje", None)
+        return []
     if pieza == "imagenes":  # todas las generadas; las fijadas/manuales no se tocan
         n = len(leer_guion(carpeta / "guion.json").frases)
         for i in range(1, n + 1):

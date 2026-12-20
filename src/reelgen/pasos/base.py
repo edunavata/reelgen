@@ -79,12 +79,14 @@ class Contexto:
         modelo: str | None = None,
         escena: int | None = None,
         reintento: bool = False,
+        estrategia: str | None = None,
+        componentes: dict[str, int] | None = None,
     ) -> R:
         modo = modalidad(proveedor)
         evento = Evento(
             tipo="proveedor", etapa=etapa, escena=escena, proveedor=proveedor,
             modalidad=modo, modelo=(modelo or None) if modo != "local" else None,
-            reintentos=int(reintento),
+            reintentos=int(reintento), estrategia=estrategia, componentes=componentes or {},
         )  # fmt: skip
         return medir_llamada(evento, operacion, self.registrar)
 

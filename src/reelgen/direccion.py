@@ -1,6 +1,7 @@
 """Proporciona restricciones visuales al guionista y valida el gasto previsto."""
 
 import json
+import shutil
 from pathlib import Path
 
 from .artefactos import ficheros
@@ -12,11 +13,29 @@ from .visual import RecursoVisual
 EXTENSIONES = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm"}
 
 
+def copiar_recursos(origen: Path, carpeta: Path) -> None:
+    """Prepara el inventario antes de solicitar el guion de un vídeo nuevo."""
+    origen = origen.resolve()
+    for ruta in ficheros(origen, "**/*"):
+        relativa = ruta.relative_to(origen)
+        if (
+            ruta.suffix.lower() not in EXTENSIONES
+            or any(p.startswith(".") for p in relativa.parts)
+            or not ruta.resolve().is_relative_to(origen)
+        ):
+            continue
+        destino = carpeta / "recursos" / relativa
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ruta, destino)
+
+
 def inventario(carpeta: Path) -> list[str]:
     return [
         str(r.relative_to(carpeta).as_posix())
         for r in ficheros(carpeta, "recursos/**/*")
-        if r.suffix.lower() in EXTENSIONES and r.resolve().is_relative_to(carpeta.resolve())
+        if r.suffix.lower() in EXTENSIONES
+        and not any(p.startswith(".") for p in r.relative_to(carpeta).parts)
+        and r.resolve().is_relative_to(carpeta.resolve())
     ][:30]
 
 

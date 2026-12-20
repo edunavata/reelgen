@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from .visual import Visual
 
@@ -25,6 +25,12 @@ class Frase(BaseModel):
     @property
     def requiere_animacion(self) -> bool:
         return self.animacion is not None and (self.visual is None or self.visual.requiere_video)
+
+    @model_validator(mode="after")
+    def comprobar_imagen(self) -> Self:
+        if self.requiere_imagen and not self.imagen:
+            raise ValueError("la frase necesita un prompt de imagen")
+        return self
 
 
 class Guion(BaseModel):
@@ -95,6 +101,7 @@ class Meta(BaseModel):
 
     pasos: dict[str, PasoMeta] = {}
     imagenes: dict[str, str] = {}  # escena ("01") -> huella de esa imagen
+    visuales: dict[str, str] = {}  # escena -> huella del plano compuesto localmente
     animaciones: dict[str, str] = {}  # escena ("01") -> huella de su clip
     origen: dict[
         str, Literal["generado", "manual", "fijado"]

@@ -5,19 +5,22 @@ import json
 import math
 import shutil
 import subprocess
+from collections.abc import Iterable
+from functools import partial
 from pathlib import Path
-from typing import Any
+from tempfile import NamedTemporaryFile
+from typing import Any, Literal
 
 import cv2
 import numpy as np
 
-from ..artefactos import escribir_atomico, ficheros, hash_artefacto, sha
+from ..artefactos import escribir_atomico, ficheros, hash_artefacto, sha_archivo, sha_json
 from ..config import raiz
-from ..costes import Coste
+from ..costes import Coste, Evento
 from ..errores import ConfigError, ProviderError
 from ..ffmpeg import correr, duracion
 from ..modelos import Guion, Palabra, token
-from ..visual import RecursoVisual, Visual
+from ..visual import COMPONENTES, RecursoVisual, TresD, Visual
 from .base import Contexto, Paso, semilla_de
 from .imagenes import leer_revision
 from .musica import elegir, listar_audio
@@ -187,23 +190,98 @@ def construir_props(ctx: Contexto) -> dict[str, Any]:
     }
 
 
-def renderizar(ctx: Contexto, props: dict[str, Any], destino: Path) -> None:
+def _render_remotion(
+    ctx: Contexto, props: dict[str, Any], destino: Path, composicion: str, *, webgl: bool = False
+) -> None:
     dir_remotion = raiz() / REMOTION
     if not (dir_remotion / "node_modules").is_dir():
         raise ConfigError(f"Falta Remotion: ejecuta `npm ci --prefix {dir_remotion}` (Node 20+)")
-    ruta_props = ctx.ruta(".props.json")
+    ruta_props = ctx.ruta(".props.json" if composicion == "Reel" else ".props.escena.json")
     escribir_atomico(ruta_props, json.dumps(props, ensure_ascii=False))
     c = ctx.cfg.montaje
-    cmd = ["npx", "remotion", "render", "src/index.ts", "Reel", str(destino),
+    cmd = ["npx", "remotion", "render", "src/index.ts", composicion, str(destino),
            f"--props={ruta_props}", f"--public-dir={ctx.carpeta}", f"--crf={c.crf}",
            f"--width={c.ancho}", f"--height={c.alto}", "--log=error"]  # fmt: skip
-    if any(p.get("visual") for p in props["planos"]):
+    if webgl:
         cmd.extend(["--gl=swangle", "--concurrency=4"])
     r = subprocess.run(
         cmd, cwd=dir_remotion, capture_output=True, text=True, stdin=subprocess.DEVNULL
     )
     if r.returncode:
         raise ProviderError(f"Remotion fallo:\n{(r.stderr or r.stdout).strip()[-1500:]}")
+
+
+def renderizar(ctx: Contexto, props: dict[str, Any], destino: Path) -> None:
+    _render_remotion(ctx, props, destino, "Reel")
+
+
+def renderizar_escena(ctx: Contexto, props: dict[str, Any], destino: Path, *, webgl: bool) -> Coste:
+    _render_remotion(ctx, props, destino, "EscenaVisual", webgl=webgl)
+    return Coste()
+
+
+def _firma_visual(visual: Visual) -> dict[str, Any]:
+    src = raiz() / REMOTION / "src"
+    tipos = {c.grafico.tipo for c in visual.capas}
+    codigo = {COMPONENTES[t][1] for t in tipos} | {"Grafica.tsx", "timing.ts"}
+    if any(isinstance(c.grafico, TresD) for c in visual.capas):
+        codigo.update(("tres/Escenario.tsx", "tres/Grafico3D.tsx"))
+    return {
+        "componentes": {t: COMPONENTES[t][0] for t in sorted(tipos)},
+        "fuentes": {p: hash_artefacto(src / "visual", p) for p in sorted(codigo)},
+        "composicion": hash_artefacto(src, "Reel.tsx"),
+        "dependencias": hash_artefacto(src.parent, "package-lock.json"),
+    }
+
+
+def materializar_planos(ctx: Contexto, props: dict[str, Any]) -> None:
+    """Prepara clips sin subtítulos. El montaje final los combina con voz, música y efectos."""
+    carpeta = ctx.ruta("escenas")
+    fps = ctx.cfg.montaje.fps
+    guion = ctx.guion()
+    for plano in props["planos"]:
+        i: int | None = plano.get("escena")
+        if i is None or (visual := guion.frases[i - 1].visual) is None:
+            continue
+        clave = f"{i:02d}"
+        relativo = f"escenas/escena_{clave}.mp4"
+        clip = ctx.ruta(relativo)
+        n = max(1, round(plano["hasta"] * fps) - round(plano["desde"] * fps))
+        # La posición de la frase en el reel no afecta al clip. Solo importa su duración.
+        plano_local = {**plano, "desde": 0, "hasta": n / fps, "escena": None}
+        entrada = {"plano": plano_local, "duracion": n, "fps": fps}
+        firma = _firma_visual(visual)
+        medios = [plano["img"], plano["video"], visual.inserto.archivo if visual.inserto else None]
+        huella = sha_json(
+            [
+                entrada,
+                firma,
+                [sha_archivo(ctx.ruta(r)) for r in medios if r],
+                [ctx.cfg.montaje.ancho, ctx.cfg.montaje.alto, ctx.cfg.montaje.crf],
+            ]
+        )
+        if ctx.meta.visuales.get(clave) == huella and clip.is_file() and clip.stat().st_size:
+            ctx.registrar(Evento(
+                tipo="reuso", etapa="montaje", escena=i, estado="cache", proveedor="remotion",
+                estrategia=visual.estrategia, componentes=firma["componentes"],
+            ))  # fmt: skip
+        else:
+            carpeta.mkdir(exist_ok=True)
+            with NamedTemporaryFile(suffix=".mp4", dir=carpeta, delete=False) as t:
+                temporal = Path(t.name)
+            try:
+                webgl = any(isinstance(c.grafico, TresD) for c in visual.capas)
+                ctx.llamada(
+                    "montaje", "remotion",
+                    partial(renderizar_escena, ctx, entrada, temporal, webgl=webgl),
+                    escena=i, estrategia=visual.estrategia, componentes=firma["componentes"],
+                )  # fmt: skip
+                temporal.replace(clip)
+            finally:
+                temporal.unlink(missing_ok=True)
+            ctx.meta.visuales[clave] = huella
+            ctx.guardar_meta()
+        plano.update(img="", video=relativo, visual=None, bucleVideo=None, compuesto=True)
 
 
 def generar_hoja(video: Path, destino: Path, seg: float) -> None:
@@ -229,13 +307,13 @@ class PasoMontaje(Paso):
         h["remotion"] = hash_artefacto(raiz() / REMOTION / "src", "*.tsx")
         if any(f.visual for f in ctx.guion().frases):
             h["recursos_locales"] = {
-                r.archivo: sha(r.resolver(ctx.carpeta).read_bytes())
+                r.archivo: sha_archivo(r.resolver(ctx.carpeta))
                 for f in ctx.guion().frases
                 if f.visual
                 for r in (f.visual.medio, f.visual.inserto)
                 if r
             }
-            h["graficos"] = hash_artefacto(raiz() / REMOTION / "src" / "visual", "**/*.ts*")
+            h["graficos"] = [_firma_visual(f.visual) for f in ctx.guion().frases if f.visual]
         if ctx.cfg.montaje.sfx:
             sfx = raiz() / "assets" / "sfx"
             h["whoosh"] = hash_artefacto(sfx, "whoosh_1.mp3")
@@ -251,8 +329,13 @@ class PasoMontaje(Paso):
             "subtitulos": ctx.cfg.subtitulos.model_dump(),
         }
 
+    def escenas_reutilizadas(self, ctx: Contexto) -> Iterable[tuple[int, Literal["cache"]]]:
+        return ((i, "cache") for i, frase in enumerate(ctx.guion().frases, 1) if frase.visual)
+
     def run(self, ctx: Contexto) -> Coste:
         props = construir_props(ctx)
+        if any(plano.get("visual") for plano in props["planos"]):
+            materializar_planos(ctx, props)
         crudo = ctx.ruta(".reel_crudo.mp4")
         ctx.log.info("montaje: %d planos, %.1f s, renderizando con Remotion", len(props["planos"]),
                      props["duracion"] / props["fps"])  # fmt: skip

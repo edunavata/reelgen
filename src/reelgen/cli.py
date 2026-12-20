@@ -16,6 +16,7 @@ from typer.core import TyperGroup
 from . import acciones, piezas, pipeline, videos
 from .config import cargar, cargar_secretos
 from .costes import EVENTOS, Resumen, formatear, leer_eventos
+from .direccion import copiar_recursos
 from .errores import ConfigError, ReelgenError
 from .ffmpeg import duracion
 from .modelos import Guion, Meta
@@ -134,6 +135,15 @@ def generar(
         Literal["clasico", "local", "mixto"] | None,
         typer.Option(help="Dirección visual: clásica, procedural local o con presupuesto mixto"),
     ] = None,
+    recursos: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            readable=True,
+            help="Carpeta de imágenes y vídeos locales para el guion",
+        ),
+    ] = None,
     hasta: Annotated[
         str | None,
         typer.Option(
@@ -154,6 +164,8 @@ def generar(
     if revisar and not acciones.es_tty():
         raise ConfigError("--revisar necesita una terminal para abrir el editor")
     carpeta = pipeline.nueva_carpeta(idea, cli)
+    if recursos is not None:
+        copiar_recursos(recursos, carpeta)
     res = cargar(cli=cli, carpeta_video=carpeta)
     ctx = pipeline.contexto(
         carpeta, res.cfg, cargar_secretos(), interactivo=acciones.es_tty(), verboso=verboso
@@ -430,7 +442,7 @@ def rehacer(
         list[str] | None,
         typer.Argument(
             metavar="[VIDEO] PIEZA",
-            help="guion | personaje | voz | imagen:N | imagenes | animacion | subtitulos | montaje",
+            help="guion | personaje | voz | imagen:N | escena:N | imagenes | animacion | subtitulos | montaje",
         ),
     ] = None,
     si: Si = False,

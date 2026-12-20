@@ -15,7 +15,7 @@ Capas disponibles. Cada una tiene `grafico`, `posicion` (arriba, centro, abajo o
 - `{"tipo":"barras","datos":[{"etiqueta":"Lunes","valor":4}]}`
 - `{"tipo":"progreso","valor":72,"etiqueta":"Avance"}`
 - `{"tipo":"calendario","dias":["01","08"],"etiqueta":"LUNES"}`
-- `{"tipo":"lista","items":["Primero","Después"],"etiqueta":"Plan"}`
+- `{"tipo":"lista","items":["Primero","Después"],"etiqueta":"Plan","marcadas":1}`
 - `{"tipo":"sello","texto":"Aprobado"}`
 - `{"tipo":"recibo","etiqueta":"Pedido","items":["Pizza"],"total":"Confirmado"}`
 - `{"tipo":"calendario3d","dias":["01","08"],"etiqueta":"LUNES"}`

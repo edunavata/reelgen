@@ -96,6 +96,23 @@ animo = "tranquilo, curioso"
 energia = "baja"
 ```
 
+## Dirección visual procedural
+
+```bash
+reel "una historia de calendarios y táperes" --visual local --llm codex
+reel "una comedia de hábitos" --visual local --dry-run   # prueba sin proveedores externos
+reel "una historia con recursos variados" --visual mixto --llm claude --recursos ./mis-medios
+reel rehacer escena:3                                    # vuelve a renderizar ese plano local
+```
+
+`--visual local` limita las imágenes y los vídeos a recursos locales y gráficos procedurales. La voz se configura por separado. `--visual mixto` permite combinar recursos locales y generativos dentro de la estimación `[guion] presupuesto_visual_usd`. `clasico` mantiene el flujo por defecto. Los presets y la reanudación conservan la opción por vídeo.
+
+En `guion.json`, cada frase puede llevar un objeto `visual` con estrategia, paleta y capas. Un plano híbrido admite tanto un fondo como un medio insertado, ambos con rutas relativas a la carpeta del vídeo. Usa `--recursos` al crear el vídeo o guarda los archivos en `recursos/` dentro de una carpeta existente. Las capas siguen el tiempo de la frase y pueden combinar gráficos 2D con un escenario 3D. El montaje añade subtítulos, música y efectos sobre el plano compuesto. El [catálogo de instrucciones](prompts/visual.md) contiene los parámetros de cada componente.
+
+Las escenas con plan visual se guardan en `escenas/` y se reutilizan por contenido, duración, configuración y versión de sus componentes. Las escenas anteriores siguen usando sus piezas de imagen y animación. `events.jsonl` registra el tiempo local, la estrategia y las versiones usadas por escena.
+
+Los comandos, resultados comparativos y MP4 de demostración se documentan en [ROADMAP_VISUAL.md](ROADMAP_VISUAL.md).
+
 ## Configuración
 
 Las capas, de menor a mayor: defecto en código, `config.toml`, preset `formatos/<formato>.toml`, `videos/<video>/config.toml`, variables `REELGEN_SECCION__CLAVE` y flags. Las claves de API solo van en `.env`. Las claves de versiones anteriores (`[parallax]`, `[edicion]`, `guion.premisas`...) se ignoran con un aviso; cualquier otra clave desconocida es un error.

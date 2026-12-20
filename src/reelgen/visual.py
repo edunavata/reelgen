@@ -61,6 +61,7 @@ class Lista(Declarativo):
     tipo: Literal["lista"]
     items: Items
     etiqueta: Corto | None = None
+    marcadas: int | None = Field(default=None, ge=0, le=5)
 
 
 class Sello(Declarativo):
@@ -118,7 +119,11 @@ class CapaVisual(Declarativo):
     def comprobar_tramo(self) -> Self:
         if self.desde >= self.hasta:
             raise ValueError("el tramo de una capa debe tener desde < hasta")
-        if self.posicion == "fondo" and not isinstance(self.grafico, TresD):
+        if isinstance(self.grafico, TresD):
+            if self.posicion not in (None, "fondo"):
+                raise ValueError("usa la posición fondo para el escenario 3D")
+            self.posicion = "fondo"
+        elif self.posicion == "fondo":
             raise ValueError("la posición fondo está reservada a modelos 3D")
         return self
 
@@ -191,3 +196,20 @@ class Visual(Declarativo):
     @property
     def requiere_video(self) -> bool:
         return self.medio is None and self.estrategia == "video"
+
+
+# Un cambio de contrato o de apariencia puede versionarse sin invalidar otros gráficos.
+COMPONENTES: dict[str, tuple[int, str]] = {
+    "tipografia": (1, "Tipo.tsx"),
+    "contador": (1, "Datos.tsx"),
+    "barras": (1, "Datos.tsx"),
+    "progreso": (1, "Datos.tsx"),
+    "calendario": (1, "Papel.tsx"),
+    "lista": (2, "Papel.tsx"),
+    "sello": (1, "Papel.tsx"),
+    "recibo": (1, "Papel.tsx"),
+    "calendario3d": (2, "tres/Modelos.tsx"),
+    "apilado3d": (2, "tres/Modelos.tsx"),
+    "objeto3d": (1, "tres/Modelos.tsx"),
+    "particulas3d": (1, "tres/Grafico3D.tsx"),
+}

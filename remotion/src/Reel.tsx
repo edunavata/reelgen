@@ -25,6 +25,7 @@ export type PlanoProps = {
   cerca: boolean;
   visual?: DetalleVisual;
   bucleVideo?: number;
+  compuesto?: boolean;
   bucleInserto?: number;
 };
 
@@ -100,6 +101,7 @@ const Clip: React.FC<{ archivo: string; bucle?: number }> = ({ archivo, bucle })
 
 export const PlanoVisual: React.FC<{ plano: PlanoProps; n: number; indice?: number }> = ({ plano, n, indice = 0 }) => {
   const v = plano.visual;
+  if (plano.compuesto && plano.video) return <Clip archivo={plano.video} />;
   if (!v) return <Plano img={plano.img} video={plano.video} n={n} i={indice} cerca={plano.cerca} />;
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
@@ -126,6 +128,13 @@ export const PlanoVisual: React.FC<{ plano: PlanoProps; n: number; indice?: numb
       )}
     </AbsoluteFill>
   );
+};
+
+export type EscenaProps = { plano: PlanoProps; fps: number; duracion: number };
+
+export const EscenaVisual: React.FC<EscenaProps> = ({ plano, duracion }) => {
+  useFuente();
+  return <PlanoVisual plano={plano} n={duracion} indice={0} />;
 };
 
 type Estilo = ReelProps["subtitulos"];

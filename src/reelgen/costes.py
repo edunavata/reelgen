@@ -114,7 +114,7 @@ def modalidad(proveedor: str) -> Modalidad:
         return "api"
     if proveedor in ("claude", "codex"):
         return "suscripcion"
-    if proveedor in ("", "fake", "proporcional"):
+    if proveedor in ("", "fake", "proporcional", "remotion"):
         return "local"
     return "desconocida"
 
@@ -132,6 +132,8 @@ class Evento(BaseModel):
     modelo: str | None = None
     consumos: list[Coste] = []
     saldo_anterior_usd: float | None = None
+    estrategia: str | None = None
+    componentes: dict[str, int] = {}
 
 
 @dataclass

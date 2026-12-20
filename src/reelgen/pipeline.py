@@ -284,6 +284,8 @@ def _motivo_paso(ctx: Contexto, paso: Paso, pendiente_dep: str | None) -> str:
 def _plan_imagenes(
     ctx: Contexto, paso: PasoImagenes, plan: Plan, incierto: bool, pendiente_dep: str | None
 ) -> None:
+    if ctx.cfg.guion.visual == "local":
+        return
     if incierto or not ctx.ruta("guion.json").exists():
         for i in range(1, 9):  # aun sin guion: unas 8 frases
             o = ctx.meta.origen.get(f"imagen:{i}", "generado")
@@ -295,7 +297,9 @@ def _plan_imagenes(
                 plan.piezas.append(EstadoPieza(f"imagen:{i}", o, False))
         return
     guion = ctx.guion()
-    for i in range(1, len(guion.frases) + 1):
+    for i, frase in enumerate(guion.frases, 1):
+        if not frase.requiere_imagen:
+            continue
         pend, motivo = paso.estado_escena(ctx, guion, i)
         o = ctx.meta.origen.get(f"imagen:{i}", "generado")
         plan.piezas.append(EstadoPieza(f"imagen:{i}", o, pend, motivo))
@@ -328,6 +332,7 @@ def nueva_carpeta(idea: str, cli: dict[str, Any], base: Path | None = None) -> P
 def contexto(
     carpeta: Path, cfg: Config, secretos: Secretos, interactivo: bool, verboso: bool
 ) -> Contexto:
+    carpeta = carpeta.resolve()
     meta = Meta.leer(carpeta)
     log = configurar(carpeta, verboso)
     return Contexto(
