@@ -27,7 +27,12 @@ def _sin_env_reelgen(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _solo_proveedores_falsos(monkeypatch: pytest.MonkeyPatch) -> None:
     """Red de seguridad: un test no puede gastar dinero ni llamar a APIs por accidente."""
-    falsos = {k: v for k, v in providers.REGISTRO.items() if k[1] == "fake"}
+    falsos = {
+        k: v
+        for k, v in providers.REGISTRO.items()
+        # proporcional es local y sin red, igual que fake; necesario para probar el fallback
+        if k[1] == "fake" or k == ("align", "proporcional")
+    }
     monkeypatch.setattr(providers, "REGISTRO", falsos)
 
 

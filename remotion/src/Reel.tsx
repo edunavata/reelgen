@@ -20,6 +20,9 @@ export type ReelProps = {
   golpes: number[]; // segundos con golpe de zoom y pop
   pop: string | null;
   volSfx: number;
+  cambios: number[]; // segundos de cada cambio de frase (whoosh)
+  whoosh: string | null;
+  volWhoosh: number;
   subtitulos: { tamano: number; color: string; mayusculas: boolean; combinarMs: number };
 };
 
@@ -157,6 +160,11 @@ export const Reel: React.FC<ReelProps> = (p) => {
       {p.pop && p.golpes.map((g, i) => (
         <Sequence key={i} from={Math.round(g * fps)} durationInFrames={30}>
           <Audio src={staticFile(p.pop!)} volume={p.volSfx} />
+        </Sequence>
+      ))}
+      {p.whoosh && p.cambios.map((c, i) => (
+        <Sequence key={i} from={Math.round(c * fps)} durationInFrames={Math.ceil(fps)}>
+          <Audio src={staticFile(p.whoosh!)} volume={p.volWhoosh} />
         </Sequence>
       ))}
     </AbsoluteFill>

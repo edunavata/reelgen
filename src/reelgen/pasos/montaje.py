@@ -93,6 +93,10 @@ def construir_props(ctx: Contexto) -> dict[str, Any]:
     pop = listar_audio(raiz() / "assets" / "sfx", "pop_") if c.sfx else []
     if pop:
         shutil.copy(pop[0], media / "pop.mp3")
+    whoosh_src = raiz() / "assets" / "sfx" / "whoosh_1.mp3"
+    whoosh = whoosh_src if c.sfx and whoosh_src.exists() else None
+    if whoosh:
+        shutil.copy(whoosh, media / "whoosh.mp3")
     cancion = musica(ctx, g)
     if cancion and cancion.parent != ctx.carpeta:
         shutil.copy(cancion, media / f"musica{cancion.suffix}")
@@ -126,6 +130,9 @@ def construir_props(ctx: Contexto) -> dict[str, Any]:
         "golpes": golpes(g, pals) if pop else [],
         "pop": "media/pop.mp3" if pop else None,
         "volSfx": c.vol_sfx,
+        "cambios": [d for d, _ in tramos[1:]] if whoosh else [],
+        "whoosh": "media/whoosh.mp3" if whoosh else None,
+        "volWhoosh": c.vol_whoosh,
         "subtitulos": {
             "tamano": s.tamano,
             "color": f"#{s.color_activo}",
@@ -152,9 +159,19 @@ def renderizar(ctx: Contexto, props: dict[str, Any], destino: Path) -> None:
         raise ProviderError(f"Remotion fallo:\n{(r.stderr or r.stdout).strip()[-1500:]}")
 
 
+def generar_hoja(video: Path, destino: Path, seg: float) -> None:
+    """Genera la hoja de contactos del reel: 1 fps, 8 columnas y 240 px de ancho por celda."""
+    filas = max(1, math.ceil(seg / 8))
+    correr(
+        ["ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error", "-i", str(video),
+         "-vf", f"fps=1,scale=240:-1,tile=8x{filas}", "-frames:v", "1", str(destino)],
+        video.parent,
+    )  # fmt: skip
+
+
 class PasoMontaje(Paso):
     nombre = "montaje"
-    version = 9
+    version = 10
     entradas = ("guion.json", "voz.mp3", "palabras.json", "img_*", "anim_*", "musica.*")
     salidas = ("reel.mp4",)
 
@@ -163,6 +180,10 @@ class PasoMontaje(Paso):
         rev = leer_revision(ctx)
         h["titular"] = [rev.titular, rev.titular_img]
         h["remotion"] = hash_artefacto(raiz() / REMOTION / "src", "*.tsx")
+        if ctx.cfg.montaje.sfx:
+            sfx = raiz() / "assets" / "sfx"
+            h["whoosh"] = hash_artefacto(sfx, "whoosh_1.mp3")
+            h["pop"] = hash_artefacto(sfx, "pop_*.mp3")
         h["musica_catalogo"] = (
             None if ficheros(ctx.carpeta, "musica.*") else str(musica(ctx, ctx.guion()))
         )
@@ -186,5 +207,11 @@ class PasoMontaje(Paso):
                 "-b:a", "192k", ".reel.tmp.mp4"], ctx.carpeta)  # fmt: skip
         ctx.ruta(".reel.tmp.mp4").replace(ctx.ruta("reel.mp4"))
         crudo.unlink()
-        ctx.log.info("montaje: reel.mp4 (%.1f s)", duracion(ctx.ruta("reel.mp4")))
+        seg = duracion(ctx.ruta("reel.mp4"))
+        ctx.log.info("montaje: reel.mp4 (%.1f s)", seg)
+        try:
+            ctx.ruta("hoja.png").unlink(missing_ok=True)
+            generar_hoja(ctx.ruta("reel.mp4"), ctx.ruta("hoja.png"), seg)
+        except Exception as e:  # el reel ya esta hecho: un fallo aqui no debe abortar el paso
+            ctx.log.warning("montaje: no se pudo generar hoja.png (%s)", e)
         return Coste()
