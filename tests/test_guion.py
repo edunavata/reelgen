@@ -104,7 +104,8 @@ def test_claude_cli_errores_accionables() -> None:
         ClaudeCLI.parsear(1, json.dumps({"is_error": True, "result": "limite"}))
 
 
-def test_claude_cli_comando_aislado(cfg: Config) -> None:
+def test_claude_cli_comando_aislado(cfg: Config, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("reelgen.providers.llm.claude_cli.shutil.which", lambda _: "/bin/claude")
     cmd = ClaudeCLI(cfg=cfg).comando("SISTEMA")
     assert cmd[1] == "-p" and "--tools" in cmd and cmd[cmd.index("--tools") + 1] == ""
     assert cmd[cmd.index("--setting-sources") + 1] == "project"
@@ -125,6 +126,7 @@ def test_claude_cli_con_imagen_la_manda_en_el_mensaje(
         vistos.append((cmd, input))
         return R()
 
+    monkeypatch.setattr("reelgen.providers.llm.claude_cli.shutil.which", lambda _: "/bin/claude")
     monkeypatch.setattr("reelgen.providers.llm.claude_cli.subprocess.run", run)
     (tmp_path / "h.png").write_bytes(b"png")
     assert ClaudeCLI(cfg=cfg).completar("S", "mira", tmp_path / "h.png").texto == "ok"
