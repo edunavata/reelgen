@@ -25,9 +25,9 @@ const Hibrida = () => (
 
 const Root = () => (
   <>
-    {[Personalizada, Parametrizada, Hibrida].map((component) => (
-      <Composition key={component.name} id={component.name} width={540} height={960} fps={30} durationInFrames={90}
-        component={() => <AbsoluteFill style={{ containerType: "inline-size" }}>{component()}</AbsoluteFill>} />
+    {[Personalizada, Parametrizada, Hibrida].map((Componente) => (
+      <Composition key={Componente.name} id={Componente.name} width={540} height={960} fps={30} durationInFrames={90}
+        component={() => <AbsoluteFill style={{ containerType: "inline-size" }}><Componente /></AbsoluteFill>} />
     ))}
   </>
 );
