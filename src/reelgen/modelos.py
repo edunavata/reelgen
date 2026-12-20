@@ -5,15 +5,26 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, Field
 
+from .visual import Visual
+
 
 class Frase(BaseModel):
     """Una frase narrada y la imagen que la acompana (un plano)."""
 
     texto: str = Field(min_length=1)
-    imagen: str = Field(min_length=1)  # en ingles: lo que se ve
+    imagen: str = ""  # en ingles: lo que se ve, si se necesita generar
     personaje: bool = False  # sale el protagonista (se manda su retrato de referencia)
     lugar: str = ""  # id corto del sitio; la imagen anterior del mismo lugar va de referencia
     animacion: str | None = None  # en ingles: la accion que se mueve; None = plano fijo
+    visual: Visual | None = None
+
+    @property
+    def requiere_imagen(self) -> bool:
+        return self.visual is None or self.visual.requiere_imagen
+
+    @property
+    def requiere_animacion(self) -> bool:
+        return self.animacion is not None and (self.visual is None or self.visual.requiere_video)
 
 
 class Guion(BaseModel):
@@ -36,9 +47,13 @@ def errores_de_guion(g: Guion) -> list[str]:
     e: list[str] = []
     if not 3 <= len(g.frases) <= 14:
         e.append(f"tienes {len(g.frases)} frases, debe haber entre 3 y 14")
-    if any(f.personaje for f in g.frases) and not (g.personaje or "").strip():
+    if any(f.personaje and f.requiere_imagen for f in g.frases) and not (g.personaje or "").strip():
         e.append("hay frases con personaje pero falta la ficha `personaje`")
     for i, f in enumerate(g.frases, 1):
+        if f.requiere_imagen and not f.imagen.strip():
+            e.append(f"la frase {i} necesita un prompt de imagen")
+        if f.visual and f.visual.requiere_video and not (f.animacion or "").strip():
+            e.append(f"la frase {i} elige vídeo generativo pero falta la acción en animacion")
         if f.animacion is not None and not f.animacion.strip():
             e.append(f"la frase {i} tiene `animacion` vacia: escribe la accion o pon null")
     return e
