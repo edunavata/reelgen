@@ -49,6 +49,13 @@ Se inspeccionaron los tres MP4 de demostración y los fotogramas del reel final.
 
 Los archivos de demostración se generaron sin inferencia remota. La voz española se ejecutó localmente con Piper; se descargó el modelo a la carpeta de artefactos. La música y los efectos proceden de los recursos locales. [Piper](https://github.com/OHF-Voice/piper1-gpl) · [Modelo de voz](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/sharvard/medium)
 
+### Comprobaciones finales
+
+- Ruff, formato Ruff, mypy y TypeScript pasaron.
+- Suite ordinaria de pytest: 138 pruebas superadas. La prueba marcada de integración con Remotion real pasó en una ejecución aparte.
+- Se renderizó dos veces el fotograma 50 del calendario 3D en procesos separados. Los PNG coincidieron byte por byte.
+- Reanudar el reel final con una ruta relativa comprobó la caché y devolvió el vídeo existente. Medios comprobados con `ffprobe`: 18 s de 2D a 1080 × 1920, 14 s de 3D a 720 × 1280 y 30,5 s de reel híbrido a 1080 × 1920, todos a 30 fps.
+
 ### Reproducción
 
 ```bash
