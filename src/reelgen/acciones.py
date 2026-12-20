@@ -108,7 +108,7 @@ def terminar(ctx: Contexto, resultado: str, hasta: str | None = None) -> None:
     if resultado == "cancelado":
         return
     reel = ctx.ruta("reel.mp4")
-    if hasta and not reel.exists():
+    if hasta and (hasta != "montaje" or not reel.exists()):  # el reel que haya es de antes
         consola.print(f"\n[bold green]Listo hasta '{hasta}':[/bold green] {ctx.carpeta}")
         consola.print(f"coste {formatear(ctx.costes.total)}")
         return

@@ -1,5 +1,6 @@
 """TTS falso: un tono con ffmpeg `sine`, de duracion proporcional al texto."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -16,7 +17,8 @@ class FakeTTS:
         pass
 
     def sintetizar(self, texto: str, destino: Path) -> Sintesis:
-        dur = max(1.0, len(texto.split()) / PALABRAS_POR_SEGUNDO)
+        hablado = re.sub(r"<[^>]*>|\[[^\]]*\]", " ", texto)  # sin pausas ni etiquetas
+        dur = max(1.0, len(hablado.split()) / PALABRAS_POR_SEGUNDO)
         cmd = [
             "ffmpeg", "-nostdin", "-y", "-hide_banner", "-loglevel", "error",
             "-f", "lavfi", "-i", f"sine=frequency=220:duration={dur:.2f}",

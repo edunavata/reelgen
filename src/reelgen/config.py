@@ -31,6 +31,9 @@ class _Seccion(BaseModel):
 
 class GuionCfg(_Seccion):
     proveedor: str = "claude"
+    premisas: int = 8  # angulos distintos antes de escribir; 0 = sin premisas
+    candidatos: int = 3  # guiones para la premisa elegida; un critico se queda el mejor
+    pulido: bool = True  # ultima pasada: quita relleno y afila el remate
     modelo: str = "sonnet"  # alias para `claude -p --model`
     modelo_openrouter: str = "anthropic/claude-sonnet-4.5"
     prompt: str = "curiosidad.md"
@@ -60,8 +63,17 @@ class GuionCfg(_Seccion):
 
 class VozCfg(_Seccion):
     proveedor: str = "elevenlabs"
-    modelo: str = "eleven_multilingual_v2"
+    # eleven_v3: etiquetas de emocion ([excited]...) y pausas por parrafo; eleven_multilingual_v2:
+    # pausas con <break>, sin etiquetas
+    modelo: Literal["eleven_v3", "eleven_multilingual_v2"] = "eleven_v3"
     voice_id: str = ""
+    # voice_settings de ElevenLabs (entran en la huella de la voz)
+    stability: float = 0.5  # menos = mas expresiva (con 0,35 v3 sonaba metalica); mas = monotona
+    similarity_boost: float = 0.75
+    style: float = 0.3  # exagera el estilo de la voz
+    use_speaker_boost: bool = True
+    speed: float = 1.0  # 0,7-1,2
+    pausa_s: float = 0.4  # pausa entre escenas con multilingual_v2 (<break>); v3 usa parrafos
     duracion_max_s: float = 40.0
     atempo_max: float = 1.15
     si_excede: Literal["avisar", "regenerar"] = "avisar"

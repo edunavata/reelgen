@@ -1,5 +1,6 @@
 """Modelos pydantic del dominio y validacion de las reglas del guion."""
 
+import re
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
@@ -12,6 +13,7 @@ class Escena(BaseModel):
     texto: str = Field(min_length=1)
     prompt: str = Field(min_length=1)
     enfasis: list[str] = []  # 1-2 palabras clave, literalmente en `texto`
+    emocion: str = ""  # etiqueta de voz para eleven_v3 (excited, sarcastic...), sin corchetes
 
 
 class Guion(BaseModel):
@@ -152,6 +154,11 @@ def errores_de_guion(g: Guion, r: "GuionCfg", wps: float | None = None) -> list[
         if not 1 <= len(esc.enfasis) <= 2:
             e.append(
                 f"la escena {i + 1} tiene {len(esc.enfasis)} palabras de enfasis, debe tener 1 o 2"
+            )
+        if re.search(r"[()\[\]<>{}]", esc.texto):
+            e.append(
+                f"la escena {i + 1} tiene parentesis, corchetes o llaves: se escribe para el oido, "
+                "sin incisos (la emocion de la voz va en `emocion`)"
             )
         en_texto = {token(w) for w in esc.texto.split()}
         for p in esc.enfasis:

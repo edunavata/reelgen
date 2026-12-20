@@ -10,9 +10,10 @@ from reelgen.config import Config, Secretos, VozCfg
 from reelgen.errores import ConfigError
 from reelgen.ffmpeg import duracion
 from reelgen.http import Http
+from reelgen.modelos import Escena, Guion
 from reelgen.pasos.base import Contexto
 from reelgen.pasos.guion import PasoGuion
-from reelgen.pasos.voz import PasoVoz, plan_atempo
+from reelgen.pasos.voz import PasoVoz, plan_atempo, texto_para_voz
 from reelgen.providers.tts.elevenlabs import ElevenLabs
 
 
@@ -41,7 +42,14 @@ def test_elevenlabs_peticion() -> None:
         assert (Path(d) / "v.mp3").read_bytes() == b"ID3audio"
     (req,) = vistas
     assert req.url.path == "/v1/text-to-speech/vozX" and req.headers["xi-api-key"] == "xi-secreta"
-    assert json.loads(req.content) == {"text": "hola mundo", "model_id": "eleven_multilingual_v2"}
+    assert json.loads(req.content) == {
+        "text": "hola mundo",
+        "model_id": "eleven_v3",
+        "voice_settings": {
+            "stability": 0.5, "similarity_boost": 0.75, "style": 0.3,
+            "use_speaker_boost": True, "speed": 1.0,
+        },
+    }  # fmt: skip
     assert s.coste.usd == pytest.approx(10 / 1000 * 0.18)
 
 
@@ -93,3 +101,53 @@ def test_regenerar_pide_guion_mas_corto_una_vez(tmp_path: Path) -> None:
     assert estado == {"guion": "hecho", "voz": "hecho"}
     ajuste = (carpeta / "ajuste_guion.txt").read_text()
     assert "maximo es 20 s" in ajuste and "palabras en total como maximo" in ajuste
+
+
+def _guion(*textos: str, emociones: tuple[str, ...] = ()) -> Guion:
+    emo = list(emociones) + [""] * len(textos)
+    return Guion(
+        titulo="t", gancho=textos[0], estilo="e",
+        escenas=[Escena(texto=t, prompt="p", emocion=emo[i]) for i, t in enumerate(textos)],
+    )  # fmt: skip
+
+
+def test_cada_escena_acaba_en_puntuacion_fuerte_y_se_separa_con_pausa() -> None:
+    g = _guion(
+        "Nadie pregunto, pero usa Arch",
+        "¿En serio?",
+        "Y entonces...",
+        'Lo llama "aprender".',
+        "Fin,",
+    )
+    v3 = texto_para_voz(g, VozCfg())
+    assert v3.split("\n\n") == [
+        "Nadie pregunto, pero usa Arch.", "¿En serio?", "Y entonces...", 'Lo llama "aprender".', "Fin.",
+    ]  # fmt: skip
+    v2 = texto_para_voz(g, VozCfg(modelo="eleven_multilingual_v2", pausa_s=0.5))
+    assert v2.count('<break time="0.5s" />') == 4 and v2.startswith(
+        "Nadie pregunto, pero usa Arch. <break"
+    )
+
+
+def test_emociones_solo_con_eleven_v3() -> None:
+    g = _guion("Hola.", "Adios.", emociones=("excited", ""))
+    assert texto_para_voz(g, VozCfg()) == "[excited] Hola.\n\nAdios."
+    assert "[" not in texto_para_voz(g, VozCfg(modelo="eleven_multilingual_v2"))
+
+
+def test_voice_settings_y_pausas_entran_en_la_huella(tmp_path: Path) -> None:
+    from reelgen.pipeline import huella
+
+    base = huella(PasoVoz(), ctx_voz(tmp_path))
+    for cambio in ({"stability": 0.6}, {"speed": 1.1}, {"use_speaker_boost": False},
+                   {"modelo": "eleven_multilingual_v2"}):  # fmt: skip
+        assert huella(PasoVoz(), ctx_voz(tmp_path, **cambio)) != base, cambio
+
+
+def test_texto_con_parentesis_o_corchetes_no_valida() -> None:
+    from reelgen.config import GuionCfg
+    from reelgen.modelos import errores_de_guion
+
+    g = _guion("Uno dos tres.", "Esto (de verdad) pasa.", "[excited] Y mas.")
+    errores = " ".join(errores_de_guion(g, GuionCfg()))
+    assert "escena 2 tiene parentesis" in errores and "escena 3 tiene parentesis" in errores

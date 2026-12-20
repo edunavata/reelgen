@@ -4,13 +4,43 @@ from typing import Any
 
 from .. import ritmo
 from ..artefactos import escribir_atomico
+from ..config import VozCfg
 from ..costes import Coste
 from ..errores import ReelgenError
 from ..ffmpeg import correr, duracion
+from ..modelos import Guion
 from ..providers.base import TTSProvider
 from .base import Contexto, Paso
 
 TOLERANCIA_S = 0.05
+CIERRES = (".", "?", "!", "…")  # puntuacion fuerte: la voz cierra la frase y baja el tono
+COLAS = "\"'»”)"  # comillas o cierre detras del punto
+
+
+def texto_para_voz(guion: Guion, v: VozCfg) -> str:
+    """Lo que se manda al TTS: cada escena acaba en puntuacion fuerte y entre escenas hay una
+    pausa real. eleven_v3 no admite <break>: parrafo aparte, y su etiqueta de emocion delante;
+    multilingual_v2 si: <break> de `pausa_s` (y no entiende etiquetas, se omiten)."""
+    v3 = v.modelo == "eleven_v3"
+    partes = []
+    for e in guion.escenas:
+        t = " ".join(e.texto.split())
+        if not t.rstrip(COLAS).endswith(CIERRES):
+            t = t.rstrip(",;:-— ") + "."
+        if v3 and e.emocion.strip():
+            t = f"[{e.emocion.strip().strip('[]')}] {t}"
+        partes.append(t)
+    return ("\n\n" if v3 else f' <break time="{v.pausa_s:g}s" />\n').join(partes)
+
+
+def voice_settings(v: VozCfg) -> dict[str, Any]:
+    return {
+        "stability": v.stability,
+        "similarity_boost": v.similarity_boost,
+        "style": v.style,
+        "use_speaker_boost": v.use_speaker_boost,
+        "speed": v.speed,
+    }
 
 
 class GuionLargo(ReelgenError):
@@ -36,7 +66,8 @@ class PasoVoz(Paso):
         return ctx.cfg.voz.proveedor
 
     def huella_entradas(self, ctx: Contexto) -> dict[str, Any]:
-        return {"texto": ctx.guion().texto}  # los prompts de imagen no afectan a la voz
+        # el texto tal y como se manda (con pausas y emociones); los prompts de imagen no afectan
+        return {"texto": texto_para_voz(ctx.guion(), ctx.cfg.voz)}
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         v = ctx.cfg.voz
@@ -46,6 +77,7 @@ class PasoVoz(Paso):
             "voice_id": v.voice_id or ctx.secretos.elevenlabs_voice_id,
             "duracion_max_s": v.duracion_max_s,
             "atempo_max": v.atempo_max,
+            "voice_settings": voice_settings(v),
         }
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:
@@ -55,7 +87,7 @@ class PasoVoz(Paso):
         caracteres = (
             (g.duracion_min_s + g.duracion_max_s) / 2 * g.palabras_por_segundo * 6.3
             if incierto
-            else len(ctx.guion().texto)
+            else len(texto_para_voz(ctx.guion(), ctx.cfg.voz))
         )
         return caracteres / 1000 * ctx.cfg.precios.tts_usd_por_1k_caracteres
 
@@ -63,7 +95,8 @@ class PasoVoz(Paso):
         v, guion = ctx.cfg.voz, ctx.guion()
         tts: TTSProvider = ctx.proveedor("tts", v.proveedor)
         crudo = ctx.ruta(".voz_cruda.mp3")
-        res = tts.sintetizar(guion.texto, crudo)
+        texto = texto_para_voz(guion, v)
+        res = tts.sintetizar(texto, crudo)
         dur = duracion(crudo)
         if v.proveedor != "fake":  # el ritmo medido de esta voz calibra los siguientes guiones
             ritmo.registrar(ritmo.clave_voz(ctx.cfg, ctx.secretos), len(guion.texto.split()) / dur)

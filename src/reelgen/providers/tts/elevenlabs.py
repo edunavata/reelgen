@@ -10,6 +10,7 @@ from ...config import Config, Secretos
 from ...costes import Coste
 from ...errores import ConfigError, ProviderError
 from ...http import Http
+from ...pasos.voz import voice_settings
 from ..base import Sintesis
 
 URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
@@ -50,5 +51,9 @@ class ElevenLabs:
             URL.format(voice_id=self.voice_id()),
             params={"output_format": "mp3_44100_128"},
             headers={"xi-api-key": clave, "Accept": "audio/mpeg"},
-            json={"text": texto, "model_id": self.cfg.voz.modelo},
+            json={
+                "text": texto,
+                "model_id": self.cfg.voz.modelo,
+                "voice_settings": voice_settings(self.cfg.voz),
+            },
         )

@@ -1,6 +1,7 @@
 """LLM falso para --dry-run: devuelve siempre un guion fijo valido."""
 
 import json
+from typing import Any
 
 from ...costes import Coste
 from ..base import Completado
@@ -72,6 +73,8 @@ class FakeLLM:
     def completar(self, sistema: str, usuario: str) -> Completado:
         if usuario.lstrip().startswith("{") and '"tarea": "edicion"' in usuario:
             return Completado(texto=self._edicion(usuario), coste=Coste())
+        if usuario.lstrip().startswith("{") and '"tarea": "' in usuario:
+            return Completado(texto=self._etapa(json.loads(usuario)), coste=Coste())
         guion = {
             "titulo": usuario.strip()[:60] or "Guion de prueba",
             "titular": "TRES CORAZONES",
@@ -83,6 +86,22 @@ class FakeLLM:
             "hashtags": ["#curiosidades"],
         }
         return Completado(texto=json.dumps(guion, ensure_ascii=False), coste=Coste())
+
+    @staticmethod
+    def _etapa(datos: dict[str, Any]) -> str:
+        """Etapas del guion: premisas (elige la primera), critica (prefiere el ultimo candidato)
+        y pulido (devuelve el guion tal cual)."""
+        if datos["tarea"] == "premisas":
+            premisas = [{"premisa": f"angulo {i} de la idea", "gancho": "..."} for i in range(1, 9)]
+            return json.dumps({"premisas": premisas, "elegida": 1, "motivo": "la primera"})
+        if datos["tarea"] == "critica":
+            notas = [
+                {"candidato": c["candidato"], "comentario": "prueba"}
+                | dict.fromkeys(("gancho", "sorpresa", "ritmo", "remate"), 5 + c["candidato"])
+                for c in datos["candidatos"]
+            ]
+            return json.dumps({"puntuaciones": notas})
+        return json.dumps(datos["guion"], ensure_ascii=False)  # pulido
 
     @staticmethod
     def _edicion(usuario: str) -> str:

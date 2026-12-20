@@ -8,7 +8,7 @@ Esquema:
   "gancho": "primera frase, igual que escenas[0].texto",
   "estilo": "estilo visual comun, en ingles, que se anade a cada prompt de imagen; termina siempre en: vertical composition, no text, no letters",
   "reenganche": numero (desde 1) de la escena hacia la mitad que contiene el re-enganche,
-  "escenas": [{"texto": "frase narrada en espanol", "prompt": "descripcion de imagen en ingles", "enfasis": ["palabra"]}],
+  "escenas": [{"texto": "frase narrada en espanol", "prompt": "descripcion de imagen en ingles", "enfasis": ["palabra"]{% if etiquetas_voz %}, "emocion": "una etiqueta de voz en ingles"{% endif %}}],
   "descripcion": "texto para el post",
   "hashtags": ["#..."]
 }
@@ -25,7 +25,9 @@ Reglas:
 - Re-enganche obligatorio hacia la mitad (entre el 30 % y el 70 % del reel), con frase de teletienda: "Pero eso no es todo...", "Y ahora, atencion...". `reenganche` es el numero de esa escena.
 - Estructura: gancho, escalada (cada exageracion mas absurda que la anterior), re-enganche a mitad, remate final y un cierre en bucle que enlace con la primera frase.
 - Sin CTA de relleno ("dale like", "siguenos").
-- Espanol hablado y natural, frases cortas. Numeros escritos en letra.
-- Prompts de imagen en ingles, concretos y visuales: describen solo el contenido de la escena (sujeto, plano, luz), con la misma seriedad publicitaria que el texto. Nada de personas reales reconocibles. NO repitas el estilo ni "no text, no letters" en cada prompt: ya van en "estilo", que se concatena a cada uno.
+- Espanol hablado y natural. Numeros escritos en letra.
+- Escribe para el oido, no para leer: frases cortas que se dicen de un tiron; comas solo donde se respira; puntos suspensivos para las pausas dramaticas ("y entonces..."); cada escena termina en punto, interrogacion o exclamacion. Sin parentesis, corchetes ni incisos entre comas o rayas.
+{% if etiquetas_voz %}- `emocion`: una etiqueta de voz en ingles, sin corchetes, para como se dice esa escena: excited, curious, sarcastic, whispers, surprised, mischievously, laughs, sighs, thoughtful... Cambiala solo cuando cambie la intencion; en una escena neutra, dejala vacia (""). Nunca dentro de `texto`.
+{% endif %}- Prompts de imagen en ingles, concretos y visuales: describen solo el contenido de la escena (sujeto, plano, luz), con la misma seriedad publicitaria que el texto. Nada de personas reales reconocibles. NO repitas el estilo ni "no text, no letters" en cada prompt: ya van en "estilo", que se concatena a cada uno.
 {% if estilo_visual %}- Estilo visual sugerido: {{ estilo_visual }}.
 {% endif %}
