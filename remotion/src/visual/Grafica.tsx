@@ -11,7 +11,7 @@ export type Grafico =
   | { tipo: "barras"; datos: { etiqueta: string; valor: number }[] }
   | { tipo: "progreso"; valor: number; etiqueta: string }
   | { tipo: "calendario"; dias: string[]; etiqueta: string }
-  | { tipo: "lista"; items: string[]; etiqueta?: string }
+  | { tipo: "lista"; items: string[]; etiqueta?: string; marcadas?: number }
   | { tipo: "sello"; texto: string }
   | { tipo: "recibo"; etiqueta: string; items: string[]; total: string };
 
@@ -36,7 +36,7 @@ export const DibujarGrafico = ({ grafico, duracion, color }: { grafico: Grafico;
   }
 };
 
-const centroY = { arriba: 303, centro: 750, abajo: 1070 } as const;
+const centroY = { arriba: 222, centro: 750, abajo: 1070 } as const;
 
 export const Fondo = ({ color, transparente }: { color: Colores; transparente: boolean }) => (
   <AbsoluteFill style={{

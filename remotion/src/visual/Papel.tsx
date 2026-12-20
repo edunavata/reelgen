@@ -21,8 +21,8 @@ export const Calendario = ({ dias, etiqueta, duracion, color }: ContextoGrafico 
   );
 };
 
-export const ListaEscrita = ({ items, etiqueta, duracion, color }: ContextoGrafico & {
-  items: string[]; etiqueta?: string;
+export const ListaEscrita = ({ items, etiqueta, marcadas = items.length, duracion, color }: ContextoGrafico & {
+  items: string[]; etiqueta?: string; marcadas?: number;
 }) => {
   const f = useCurrentFrame();
   return (
@@ -38,7 +38,7 @@ export const ListaEscrita = ({ items, etiqueta, duracion, color }: ContextoGrafi
           <div key={i} style={{ display: "flex", alignItems: "center", gap: 24, padding: "10px 0", font: "italic 700 46px Georgia, serif" }}>
             <svg width="48" height="48" viewBox="0 0 48 48" style={{ flexShrink: 0 }}>
               <rect x="4" y="6" width="36" height="36" fill="none" stroke={color.texto} strokeWidth="2" rx="4" />
-              <path d="M7 25l12 12L45 8" fill="none" stroke={color.acento} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={1 - p} />
+              <path d="M7 25l12 12L45 8" fill="none" stroke={color.acento} strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" pathLength={1} strokeDasharray={1} strokeDashoffset={i < marcadas ? 1 - p : 1} />
             </svg>
             <span style={{ clipPath: `inset(0 ${100 * (1 - p)}% 0 0)` }}>{item}</span>
           </div>

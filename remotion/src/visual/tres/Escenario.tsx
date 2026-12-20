@@ -25,9 +25,9 @@ export const Escenario = ({ hijos, duracion, vista, color, completo }: {
   hijos: ReactNode; duracion: number; vista: Vista; color: Colores; completo: boolean;
 }) => {
   const { width, height } = useVideoConfig();
-  const alto = Math.round(height * (completo ? 0.62 : 0.40));
+  const alto = Math.round(height * (completo ? 0.56 : 0.40));
   return (
-    <div style={{ position: "absolute", inset: completo ? "11% 0 auto" : "50% 0 auto", transform: completo ? undefined : "translateY(-50%)" }}>
+    <div style={{ position: "absolute", inset: completo ? "14% 0 auto" : "50% 0 auto", transform: completo ? undefined : "translateY(-50%)" }}>
       <ThreeCanvas width={width} height={alto} camera={{ fov: 36, near: 0.1, far: 70 }} dpr={0.75} shadows={{ type: PCFShadowMap }}>
         <Camara duracion={duracion} vista={vista} />
         <hemisphereLight color="#f0f3ff" groundColor="#a66150" intensity={1.6} />

@@ -1,7 +1,7 @@
 import { extend } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import { useCurrentFrame } from "remotion";
-import { CanvasTexture, DoubleSide, SRGBColorSpace } from "three";
+import { CanvasTexture, SRGBColorSpace } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { avance, type ContextoGrafico } from "../timing";
 
@@ -50,10 +50,16 @@ const Hoja = ({ texto, encabezado }: { texto: string; encabezado: string }) => {
   }, [texto, encabezado]);
   useEffect(() => () => textura.dispose(), [textura]);
   return (
-    <mesh position={[0, -1.03, 0]} castShadow receiveShadow>
-      <planeGeometry args={[2.65, 2.06, 1, 1]} />
-      <meshStandardMaterial map={textura} roughness={0.78} side={DoubleSide} />
-    </mesh>
+    <group position={[0, -1.03, 0]}>
+      <mesh castShadow receiveShadow>
+        <planeGeometry args={[2.65, 2.06]} />
+        <meshStandardMaterial map={textura} roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 0, -0.003]} rotation={[0, Math.PI, 0]} receiveShadow>
+        <planeGeometry args={[2.65, 2.06]} />
+        <meshStandardMaterial color="#eddfc2" roughness={0.83} />
+      </mesh>
+    </group>
   );
 };
 
@@ -65,7 +71,7 @@ export const Calendario3D = ({ dias, etiqueta, duracion }: ContextoGrafico & {
   const i = Math.min(dias.length - 1, Math.max(0, Math.floor(f / tramo)));
   const p = avance(f - i * tramo, 0, tramo * 0.67);
   return (
-    <group>
+    <group scale={0.84}>
       <Base radio={2.25} color="#ac4f4f" />
       <group position={[0, 0.32, 0]}>
         <Caja tamano={[3.02, 0.26, 1.33]} posicion={[0, 0.12, -0.15]} color="#59182e" />
@@ -88,7 +94,7 @@ export const Calendario3D = ({ dias, etiqueta, duracion }: ContextoGrafico & {
 // Caída por tramos balísticos y rebotes amortiguados. Cada altura depende solo del tiempo.
 export const alturaApilado = (t: number): number => {
   const gravedad = 22;
-  const inicial = 2.15;
+  const inicial = 1.48;
   const impacto = Math.sqrt(2 * inicial / gravedad);
   if (t <= 0) return inicial;
   if (t < impacto) return inicial - 0.5 * gravedad * t * t;

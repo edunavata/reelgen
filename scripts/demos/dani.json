@@ -1,0 +1,61 @@
+{
+  "titulo": "Dani empieza el lunes",
+  "titular": "",
+  "frases": [
+    {
+      "texto": "Mi amigo Dani lleva tres años empezando la dieta el lunes.",
+      "visual": {"estrategia":"procedural_2d","paleta":"tinta","capas":[
+        {"grafico":{"tipo":"tipografia","lineas":["DANI EMPIEZA","EL LUNES."],"estilo":"impacto"}},
+        {"grafico":{"tipo":"progreso","valor":0,"etiqueta":"DIETA INICIADA"},"posicion":"abajo","desde":0.50}
+      ]}
+    },
+    {
+      "texto": "Cada domingo abre el calendario y se busca un lunes que le venga bien.",
+      "visual": {"estrategia":"procedural_3d","paleta":"crema","transicion":"barrido","capas":[
+        {"grafico":{"tipo":"calendario3d","dias":["08","15","22","29"],"etiqueta":"LUNES"},"posicion":"fondo"},
+        {"grafico":{"tipo":"tipografia","lineas":["¿ESTE LUNES?"],"etiqueta":"AGENDA DE DANI"},"posicion":"arriba"}
+      ]}
+    },
+    {
+      "texto": "Esta vez prepara siete táperes. Hasta el jueves le pone doble ración de brócoli.",
+      "visual": {"estrategia":"procedural_3d","paleta":"tinta","capas":[
+        {"grafico":{"tipo":"apilado3d","cantidad":7,"particulas":24},"posicion":"fondo"},
+        {"grafico":{"tipo":"tipografia","lineas":["SIETE TÁPERES"],"etiqueta":"PLAN SEMANAL"},"posicion":"arriba"}
+      ]}
+    },
+    {
+      "texto": "También se apunta al gimnasio. Paga el año entero para ahorrarse la matrícula.",
+      "visual": {"estrategia":"hibrida","paleta":"tinta","transicion":"destello",
+        "medio":{"tipo":"imagen","archivo":"recursos/gimnasio.png"},
+        "inserto":{"tipo":"video","archivo":"recursos/mancuerna.mp4"},
+        "capas":[
+          {"grafico":{"tipo":"tipografia","lineas":["ALTA EN EL GYM"],"etiqueta":"PLAN ANUAL"},"posicion":"arriba"},
+          {"grafico":{"tipo":"sello","texto":"12 MESES"},"posicion":"abajo","desde":0.46}
+        ]
+      }
+    },
+    {
+      "texto": "Al salir le ofrecen una croqueta. Dani dice que una sola no cuenta.",
+      "visual": {"estrategia":"procedural_3d","paleta":"lima","capas":[
+        {"grafico":{"tipo":"objeto3d","objeto":"croqueta","camara":"detalle","particulas":32},"posicion":"fondo"},
+        {"grafico":{"tipo":"tipografia","lineas":["UNA NO CUENTA"],"estilo":"impacto"},"posicion":"arriba","desde":0.37}
+      ]}
+    },
+    {
+      "texto": "Y para compensarla pide una pizza familiar. Familiar, porque vive solo.",
+      "visual": {"estrategia":"procedural_3d","paleta":"tomate","transicion":"barrido","capas":[
+        {"grafico":{"tipo":"objeto3d","objeto":"pizza","camara":"detalle","particulas":56},"posicion":"fondo"},
+        {"grafico":{"tipo":"tipografia","lineas":["PIZZA FAMILIAR"],"etiqueta":"PEDIDO A DOMICILIO"},"posicion":"arriba"},
+        {"grafico":{"tipo":"sello","texto":"PARA UNO"},"posicion":"abajo","desde":0.69}
+      ]}
+    },
+    {
+      "texto": "Eso sí: para el lunes que viene ya tiene los siete táperes limpios.",
+      "visual": {"estrategia":"procedural_2d","paleta":"crema","capas":[
+        {"grafico":{"tipo":"tipografia","lineas":["EL LUNES","QUE VIENE"],"estilo":"impacto"},"posicion":"arriba"},
+        {"grafico":{"tipo":"lista","etiqueta":"LISTA DE DANI","marcadas":2,"items":["Fregar siete táperes","Elegir otro lunes","Empezar la dieta"]},"desde":0.26}
+      ]}
+    }
+  ],
+  "clave": ["croqueta", "familiar"]
+}

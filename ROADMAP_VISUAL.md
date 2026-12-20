@@ -19,10 +19,10 @@ Rama de trabajo `visual/animacion-procedural`. Los MP4 se guardan en `videos/dem
 - [x] 5 · Comparación renderizada, aislada y medida. [Fotogramas comparados](videos/demos-visuales/experimento/hoja.png).
 - [x] 6 · Contrato validado por frase y composición de imagen, vídeo local y capas 2D/3D en el reloj de los subtítulos. La escena acepta un fondo y un segundo medio insertado.
 - [x] 7 · Direcciones `clasico`, `local` y `mixto` en la CLI. El guionista recibe catálogo e inventario, y el pipeline comprueba los medios solicitados y el presupuesto estimado. Los proveedores de imagen y vídeo se omiten cuando la escena usa solo recursos locales.
-- [ ] 8 · Caché, telemetría y pruebas de compatibilidad.
-- [ ] 9 · Reel de Dani, inspección de fotogramas y correcciones.
+- [x] 8 · Huellas individuales en `meta.json`, clips de escena en `escenas/`, versiones y tiempos locales en `events.jsonl`. `reel rehacer escena:4` regeneró solo un clip en una prueba real y reutilizó los otros seis.
+- [x] 9 · Reel de Dani de 30,5 s, a 1080 × 1920 y 30 fps. [MP4 final](videos/demos-visuales/dani/reel.mp4) · [Selección de fotogramas](videos/demos-visuales/dani/seleccion.png).
 
-TypeScript y el render real de la composición `Demo2D` pasaron con la instalación local. El catálogo 3D renderizó con `--gl=swangle` en unos 12–13 s, sin cargar texturas remotas. Siguiente tarea: incorporar el control de recursos y las capas a la composición de producción.
+TypeScript y el render real de la composición `Demo2D` pasaron con la instalación local. El catálogo 3D renderizó con `--gl=swangle` en unos 12–13 s, sin cargar texturas remotas.
 
 ## 5 · Comparación reproducible
 
@@ -36,4 +36,32 @@ Tres variantes del mismo pedido. Cada render duró 3 s a 540 × 960 y 30 fps. El
 
 Las tres ejecuciones produjeron MP4. El render aislado detectó que Chromium intentaba descargarse si faltaba una ruta explícita. El script ahora recibe el ejecutable ya instalado y usa un namespace sin red, directorios de código y dependencias de solo lectura y un entorno vacío. La composición de producción recibe JSON validado. El código de prueba queda en `remotion/experimentos/`.
 
-Siguiente tarea: materializar las escenas declarativas como clips con huella individual, permitir su regeneración y validar con una narración local de Dani.
+
+## 8 · Integración
+
+El render por escena usa la misma composición que el montaje. Cachea los planos sin subtítulos y aplica la voz, los subtítulos y los efectos sobre los clips. La huella cubre los medios por contenido, los parámetros, los fotogramas y las versiones del catálogo. Los vídeos clásicos conservan la ruta existente. El inventario `--recursos` copia únicamente medios con extensiones admitidas de la carpeta indicada. Tanto la validación del guion como el cálculo de las peticiones de imagen y vídeo distinguen los planos locales.
+
+La prueba con una ruta relativa detectó que Remotion buscaba las props desde su propio directorio. Se corrigió normalizando la carpeta al abrir el contexto. Una prueba unitaria cubre ese caso.
+
+## 9 · Validación visual
+
+Se inspeccionaron los tres MP4 de demostración y los fotogramas del reel final. Se redujo la altura de caída de los táperes, se bajó y redujo el calendario, se dibujó el reverso de sus páginas y se ajustó el recorte del clip del gimnasio. La última lista deja sin marcar el punto que Dani sigue aplazando. Los subtítulos se sincronizaron agrupando las marcas de fonema de Piper. El reel midió 30,50 s y −14,3 LUFS integrados. `reel costes` registró 0 USD de API y siete escenas locales. La ejecución del guion de prueba con `--visual local --recursos --dry-run` también pasó.
+
+Los archivos de demostración se generaron sin inferencia remota. La voz española se ejecutó localmente con Piper; se descargó el modelo a la carpeta de artefactos. La música y los efectos proceden de los recursos locales. [Piper](https://github.com/OHF-Voice/piper1-gpl) · [Modelo de voz](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/sharvard/medium)
+
+### Reproducción
+
+```bash
+mkdir -p videos/demos-visuales/voz-local
+cd remotion
+npm ci
+npx remotion render src/index.ts Demo2D ../videos/demos-visuales/motion-2d.mp4
+npx remotion render src/index.ts Demo3D ../videos/demos-visuales/motion-3d.mp4 --width=720 --height=1280 --gl=swangle
+cd ..
+uv run --no-project --python 3.13 --with piper-tts==1.9.2 python -m piper.download_voices es_ES-sharvard-medium --download-dir videos/demos-visuales/voz-local
+uv run python scripts/demo_visual.py
+uv run reel costes videos/demos-visuales/dani
+scripts/experimento-visual.sh
+```
+
+Siguiente tarea al abrir otro encargo visual: generar una propuesta con `--visual local --recursos` y comprobar el ritmo con los medios y la narración de ese encargo.
