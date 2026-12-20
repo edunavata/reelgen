@@ -56,7 +56,7 @@ class Rehacer(BaseModel):
 
 
 class Revision(BaseModel):
-    """Contenido de `revision.json`: lo que Opus mando rehacer tras ver la hoja de imagenes.
+    """Contenido de `revision.json`: lo que el LLM mando rehacer tras ver la hoja de imagenes.
     `prompts` guarda el prompt original de cada imagen rehecha: si el guion cambia esa frase,
     la correccion deja de aplicarse."""
 

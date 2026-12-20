@@ -71,8 +71,7 @@ class PasoGuion(Paso):
 
     def config_relevante(self, ctx: Contexto) -> dict[str, Any]:
         g = ctx.cfg.guion
-        modelo = g.modelo_openrouter if g.proveedor == "openrouter" else g.modelo
-        return {"proveedor": g.proveedor, "modelo": modelo, "prompt": sha(plantilla(ctx)),
+        return {"proveedor": g.proveedor, "modelo": g.modelo_activo, "prompt": sha(plantilla(ctx)),
                 "tono": g.tono, "ejemplo": g.ejemplo, "animos": lista_animos()}  # fmt: skip
 
     def coste_estimado(self, ctx: Contexto, incierto: bool) -> float:

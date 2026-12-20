@@ -35,6 +35,7 @@ class GuionCfg(_Seccion):
 
     proveedor: str = "claude"
     modelo: str = "opus"  # alias para `claude -p --model`
+    modelo_codex: str = ""  # vacío usa el modelo por defecto de codex exec
     modelo_openrouter: str = "anthropic/claude-sonnet-4.5"
     prompt: str = "guion.md"
     tono: str = (
@@ -43,6 +44,14 @@ class GuionCfg(_Seccion):
     )
     ejemplo: str = ""  # un guion bueno de otra idea, en el mismo formato
     reintentos: int = 2
+
+    @property
+    def modelo_activo(self) -> str:
+        if self.proveedor == "codex":
+            return self.modelo_codex
+        if self.proveedor == "openrouter":
+            return self.modelo_openrouter
+        return self.modelo
 
 
 class VozCfg(_Seccion):
@@ -79,7 +88,7 @@ class ImagenesCfg(_Seccion):
         "illumination, rich saturated colors, cinematic lighting, shallow depth of field"
     )
     paralelo: int = 4
-    revisar: bool = True  # Opus mira la hoja de imagenes y rehace las malas (una vez)
+    revisar: bool = True  # El LLM mira la hoja de imagenes y rehace las malas (una vez)
 
 
 class AnimacionCfg(_Seccion):

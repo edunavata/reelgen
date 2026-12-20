@@ -56,7 +56,7 @@ class Contexto:
         with self.lock:
             clave = (capacidad, nombre)
             if cfg is not None:
-                clave = (capacidad, f"{nombre}/{cfg.guion.modelo}/{cfg.guion.modelo_openrouter}")
+                clave = (capacidad, f"{nombre}/{cfg.guion.modelo_activo}")
             if clave not in self._proveedores:
                 self._proveedores[clave] = crear(
                     capacidad, nombre, cfg=cfg or self.cfg, secretos=self.secretos, http=self.http

@@ -88,7 +88,7 @@ Objetivo: una base comoda y extensible. Anadir un proveedor, un paso o un format
 ### Proveedores intercambiables (todos, no solo el LLM)
 
 - Un `Protocol` por capacidad: `LLMProvider` (con imagen opcional), `TTSProvider` (devuelve tiempos), `ImageProvider`, `Alineador`, `VideoProvider`.
-- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `align/elevenlabs.py`, `align/proporcional.py`, `video/openrouter.py` y, para `--dry-run`, un falso en cada capacidad.
+- Implementaciones en `providers/<capacidad>/<nombre>.py`: `llm/claude_cli.py`, `llm/codex_cli.py`, `llm/openrouter.py`, `tts/elevenlabs.py`, `images/openrouter.py`, `align/elevenlabs.py`, `align/proporcional.py`, `video/openrouter.py` y, para `--dry-run`, un falso en cada capacidad.
 - Un registro sencillo (diccionario nombre → clase) que resuelve el proveedor a partir de la config. Anadir, por ejemplo, `tts/chatterbox.py` o `images/comfyui.py` debe ser crear un fichero y registrarlo.
 - Los pasos solo hablan con el `Protocol`, nunca con una API concreta.
 - Un cliente HTTP compartido (`httpx`) con timeouts, reintentos con backoff y jitter para 429/5xx, y que no registre nunca cabeceras con claves.

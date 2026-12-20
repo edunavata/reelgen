@@ -53,7 +53,7 @@ def test_hasta_guion_en_dry_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     for d in ("formatos", "prompts", "assets/fuentes"):
         shutil.copytree(raiz / d, tmp_path / d)
     monkeypatch.setenv("REELGEN_HOME", str(tmp_path))
-    r = runner.invoke(app, ["una idea", "--dry-run", "--hasta", "guion"])
+    r = runner.invoke(app, ["una idea", "--llm", "codex", "--dry-run", "--hasta", "guion"])
     assert r.exit_code == 0, r.output
     (carpeta,) = (tmp_path / "videos").iterdir()
     assert (carpeta / "guion.json").exists() and not (carpeta / "voz.mp3").exists()

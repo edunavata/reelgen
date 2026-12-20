@@ -99,7 +99,7 @@ def _overrides(formato: str | None, llm: str | None, dry_run: bool) -> dict[str,
     if dry_run:
         for seccion in CAPAS_PROVEEDOR:
             o[seccion] = {"proveedor": "fake"}
-    if llm:
+    elif llm:
         o.setdefault("guion", {})["proveedor"] = llm
     return o
 
@@ -122,7 +122,9 @@ def _video_y(args: list[str] | None, *, n: int, que: str) -> tuple[str | None, l
 def generar(
     idea: Annotated[str, typer.Argument(help="La idea del reel")],
     formato: Formato = None,
-    llm: Annotated[str | None, typer.Option(help="Backend del guion: claude u openrouter")] = None,
+    llm: Annotated[
+        str | None, typer.Option(help="Guion y revisión de imágenes con claude, codex u openrouter")
+    ] = None,
     dry_run: DryRun = False,
     hasta: Annotated[
         str | None,

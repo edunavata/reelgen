@@ -1,6 +1,6 @@
 # reelgen
 
-De una idea a un reel vertical con un solo comando. Opus escribe el guion de una pasada y decide qué frases se animan. ElevenLabs pone la voz con los tiempos de cada palabra y las pausas recortadas. Nano Banana 2 (OpenRouter) dibuja una imagen por frase con el mismo personaje y el mismo sitio, y Opus revisa la hoja de imágenes. Grok Imagine anima solo las frases con una acción concreta. Remotion monta los planos, los subtítulos palabra a palabra, el titular, los golpes y la música. Cada vídeo es una carpeta de **piezas** que puedes generar, sustituir o congelar. La especificación está en `SPEC.md` y el plan en `PLAN.md`.
+De una idea a un reel vertical con un solo comando. El LLM elegido escribe el guion de una pasada y decide qué frases se animan. ElevenLabs pone la voz con los tiempos de cada palabra y las pausas recortadas. Nano Banana 2 (OpenRouter) dibuja una imagen por frase con el mismo personaje y el mismo sitio, y el mismo LLM revisa la hoja de imágenes. Grok Imagine anima solo las frases con una acción concreta. Remotion monta los planos, los subtítulos palabra a palabra, el titular, los golpes y la música. Cada vídeo es una carpeta de **piezas** que puedes generar, sustituir o congelar. La especificación está en `SPEC.md` y el plan en `PLAN.md`.
 
 ## Instalación
 
@@ -13,7 +13,9 @@ uv tool install -e .           # opcional: el comando `reel` en todo el sistema
 
 Si un `git pull` cambia `pyproject.toml` o `uv.lock`, ejecuta `uv tool install --reinstall -e .`.
 
-Necesitas `ffmpeg`, Node y `claude` (Claude Code con la sesión iniciada; el guion y la revisión van por la suscripción). Para probar sin gastar nada: `reel "idea" --dry-run`, que usa proveedores falsos pero hace el montaje real.
+Necesitas `ffmpeg`, Node y el proveedor elegido para el guion y la revisión de imágenes. Por defecto se usa Claude Code. Para usar Codex CLI, inicia sesión con ChatGPT mediante `codex login` y compruébala con `codex login status`. Elige `--llm codex` o configura `proveedor = "codex"` en `[guion]`. La opción `modelo_codex` permite fijar un modelo. Vacía, deja que lo elija Codex CLI.
+
+Codex consume cuota de tu sesión. Las imágenes y animaciones siguen usando OpenRouter y la voz usa ElevenLabs. Con `--dry-run` todos los proveedores son falsos, incluso si indicas `--llm`, y el montaje es real.
 
 ## Uso
 
@@ -21,6 +23,8 @@ Necesitas `ffmpeg`, Node y `claude` (Claude Code con la sesión iniciada; el gui
 reel "los pulpos tienen tres corazones"       # todo automático
 reel "idea" --hasta guion                     # parar tras un paso: guion, personaje, voz, subtitulos, imagenes, animacion, montaje
 reel "idea" --revisar                         # para tras el guion, abre $EDITOR con guion.json y sigue al cerrarlo
+reel "por qué los flamencos son rosas" --llm codex --hasta guion
+reel reanudar flamencos                       # continúa con los proveedores del vídeo
 reel "idea" --llm openrouter --formato top5   # otro backend de guion / otro preset
 reel "mi amigo Dani y sus siestas" --formato humor
 reel generar gatos                            # idea de una sola palabra (`reel gatos` muestra la ayuda)
@@ -62,7 +66,7 @@ reel fijar imagen:2                 # la 2 me encanta, que no se toque
 
 ## Cómo se hace un reel
 
-**Guion** (`prompts/guion.md`, una llamada a Opus por `claude -p`): 25-35 s, entre 6 y 10 frases y una imagen por frase. El prompt da pocos principios y un ejemplo del formato. El gancho funciona de oído, cada frase empuja a la siguiente y el lenguaje es natural. El final es un remate o un giro, nunca una moraleja explícita. No hay cuotas de palabras: la duración sale de la voz. El tono y el ejemplo vienen del preset (`formatos/curiosidad.toml`, `humor.toml`, `top5.toml`, claves `[guion] tono` y `ejemplo`). Cada frase lleva `texto`, `imagen` (en inglés), `personaje`, `lugar` y `animacion`, que vale `null` o una acción física concreta en inglés. El guion trae además `titular`, `personaje`, `clave` (palabras con golpe) y `musica` (un ánimo del catálogo). Si el JSON no valida, se reintenta con los errores concretos.
+**Guion** (`prompts/guion.md`, una llamada al proveedor seleccionado): 25-35 s, entre 6 y 10 frases y una imagen por frase. El prompt da pocos principios y un ejemplo del formato. El gancho funciona de oído, cada frase empuja a la siguiente y el lenguaje es natural. El final es un remate o un giro, nunca una moraleja explícita. No hay cuotas de palabras: la duración sale de la voz. El tono y el ejemplo vienen del preset (`formatos/curiosidad.toml`, `humor.toml`, `top5.toml`, claves `[guion] tono` y `ejemplo`). Cada frase lleva `texto`, `imagen` (en inglés), `personaje`, `lugar` y `animacion`, que vale `null` o una acción física concreta en inglés. El guion trae además `titular`, `personaje`, `clave` (palabras con golpe) y `musica` (un ánimo del catálogo). Si el JSON no valida, se reintenta con los errores concretos.
 
 **Voz** (`[voz]`): ElevenLabs `/with-timestamps` devuelve el audio y los tiempos de cada letra en la misma llamada. Los silencios de más de `pausa_max_s` (0,2 s) se recortan con `silencedetect` y los tiempos de las palabras se desplazan con ellos. La voz por defecto es la de `[voz] voice_id`. Con una voz tuya (`reel usar voz`), los tiempos salen del *forced alignment* de ElevenLabs. Si ElevenLabs devuelve un 401 por falta del permiso `forced_alignment`, se avisa y se usa el reparto proporcional local, que es aproximado. Los demás errores se propagan.
 
@@ -70,14 +74,14 @@ Si la voz generada supera `[voz] duracion_max_s = 35` tras recortar pausas, `si_
 
 Con `[montaje] sfx = true`, cada cambio de frase reproduce `assets/sfx/whoosh_1.mp3` si está instalado. Ajusta `vol_whoosh` entre 0 y 1 (por defecto 0,15). Cada montaje nuevo guarda también `hoja.png` con un fotograma por segundo. Si falla la hoja, se conserva el vídeo.
 
-**Imágenes** (`[imagenes]`, Nano Banana 2 = `google/gemini-3.1-flash-image`): primero se genera un retrato del protagonista (`personaje.png`). Ese retrato va de referencia en cada frase donde sale el personaje. La imagen anterior del mismo `lugar` también va de referencia, para que el escenario, la luz y el color no cambien entre escenas seguidas. Se generan por oleadas, en paralelo dentro de cada oleada. Los marcos blancos o negros que a veces dibuja el modelo se recortan. Después Opus mira una hoja numerada con todas las imágenes y manda rehacer, una sola vez, las nuevas que tengan anatomía deforme, texto, otro personaje, otro sitio o que no cuenten su frase. Las correcciones quedan en `revision.json`. `[imagenes] revisar = false` la desactiva.
+**Imágenes** (`[imagenes]`, Nano Banana 2 = `google/gemini-3.1-flash-image`): primero se genera un retrato del protagonista (`personaje.png`). Ese retrato va de referencia en cada frase donde sale el personaje. La imagen anterior del mismo `lugar` también va de referencia, para que el escenario, la luz y el color no cambien entre escenas seguidas. Se generan por oleadas, en paralelo dentro de cada oleada. Los marcos blancos o negros que a veces dibuja el modelo se recortan. Después el proveedor del guion revisa una hoja numerada con todas las imágenes y manda rehacer, una sola vez, las nuevas que tengan anatomía deforme, texto, otro personaje, otro sitio o que no cuenten su frase. Las correcciones quedan en `revision.json`. `[imagenes] revisar = false` la desactiva.
 
 **Animación** (`[animacion]`, `x-ai/grok-imagine-video-1.5-lite` en 720p): solo las frases que el guion marca con una acción. La imagen es el primer fotograma y el clip dura lo que la frase, redondeado hacia arriba (mínimo 2 s). Un clip se reutiliza mientras su imagen y su acción no cambien y siga durando lo bastante. `activa = false` lo desactiva.
 
 **Montaje** (Remotion, `remotion/src/Reel.tsx`, y `loudnorm` a -14 LUFS con ffmpeg):
 - Cada frase es un plano. Uno fijo de más de `plano_max_s` (3 s) se parte en cortes de la misma imagen, alternando abierto y cerrado, con Ken Burns suave.
 - Los subtítulos van palabra a palabra y no cruzan de una frase a otra.
-- El titular sale en la franja que no tapa caras: la que dijo Opus al revisar la imagen 1 o, si no hay, la de menos detalle.
+- El titular sale en la franja que no tapa caras: la que indicó el proveedor al revisar la imagen 1 o, si no hay, la de menos detalle.
 - Hay un golpe de zoom con pop en las palabras `clave`.
 - La música sale de `assets/musica/` según el ánimo del guion (`catalogo.toml`, opcional). La tuya (`reel usar musica`) manda sobre la del catálogo.
 

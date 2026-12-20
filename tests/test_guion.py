@@ -148,3 +148,17 @@ def test_ajuste_guion_se_anade_al_mensaje_y_entra_en_la_huella(tmp_path: Path) -
     assert pipeline.ejecutar(ctx, [paso]) == {"guion": "hecho"}
     assert llm.usuarios == ["mi idea", "mi idea\n\nHazlo mas corto: unas 30 palabras."]
     assert pipeline.ejecutar(ctx, [paso]) == {"guion": "saltado"}
+
+
+def test_huella_codex_solo_depende_del_modelo_activo(tmp_path: Path) -> None:
+    ctx = ctx_con(tmp_path, Guionista())
+    g = ctx.cfg.guion
+    g.proveedor = "codex"
+    g.modelo_codex = "modelo-a"
+    paso = PasoGuion()
+    inicial = paso.config_relevante(ctx)
+    assert inicial["modelo"] == "modelo-a"
+    g.modelo = "otro-claude"
+    assert paso.config_relevante(ctx) == inicial
+    g.modelo_codex = "modelo-b"
+    assert paso.config_relevante(ctx) != inicial
