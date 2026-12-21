@@ -4,6 +4,16 @@ import { Dibujar3D, type Grafico3D } from "./tres/Grafico3D";
 
 // Muestra de piezas nuevas: el juego de la pelota y el personaje 3D con varias acciones.
 const tramos: { s: number; capas: Capa<Grafico | Grafico3D>[] }[] = [
+  { s: 3, capas: [{ grafico: { tipo: "escenario3d", escena: "barrio", accion: "saluda" }, posicion: "fondo" }] },
+  { s: 3, capas: [
+    { grafico: { tipo: "pegatina", texto: "VILLAVERDE ALTO", color: "rojo", giro: -3 }, posicion: "arriba" },
+    { grafico: { tipo: "personaje2d", pose: "movil", expresion: "sorpresa", habla: true, ropa: "#3c4a78" }, posicion: "abajo" },
+    { grafico: { tipo: "pegatina", texto: "C4", color: "azul", giro: 4 }, posicion: "centro", desde: 0.3 },
+  ] },
+  { s: 2.5, capas: [
+    { grafico: { tipo: "personaje2d", pose: "celebra", expresion: "feliz", pelo: "rizado", ropa: "#d24a3a" }, posicion: "abajo" },
+    { grafico: { tipo: "pegatina", texto: "PIÑA", color: "verde", icono: "check", giro: -6 }, posicion: "arriba", desde: 0.25 },
+  ] },
   { s: 5, capas: [{ grafico: { tipo: "pelota", senuelos: 2 }, posicion: "fondo" }] },
   { s: 2.5, capas: [{ grafico: { tipo: "personaje3d", accion: "saluda", expresion: "sorpresa", camara: "frontal" }, posicion: "fondo" },
     { grafico: { tipo: "tipografia", lineas: ["¿SABÍAS QUE…?"], estilo: "impacto" }, posicion: "arriba" }] },
@@ -14,7 +24,7 @@ const tramos: { s: number; capas: Capa<Grafico | Grafico3D>[] }[] = [
 ];
 export const duracionPiezas = tramos.reduce((a, t) => a + t.s, 0);
 
-const es3D = (g: Grafico | Grafico3D): g is Grafico3D => g.tipo === "personaje3d";
+const es3D = (g: Grafico | Grafico3D): g is Grafico3D => g.tipo === "personaje3d" || g.tipo === "escenario3d";
 
 export const DemoPiezas = () => {
   const { fps } = useVideoConfig();

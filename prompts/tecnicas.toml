@@ -1,0 +1,114 @@
+# Gramática visual del reel: qué técnica comunica cada intención y cuándo no usarla.
+# De aquí salen la parte de dirección del prompt y la validación (src/reelgen/tecnicas.py).
+# `recursos`: tipos de gráfico de prompts/visual.md o "estrategia:<nombre>". Vale con uno.
+
+concepto = """Antes de escribir, piensa tres metáforas visuales para la idea, descarta la más obvia y quédate con la más clara y sorprendente. Ese motivo (un edificio que se construye, una partida, un experimento...) es el `concepto` del reel: aparece en el gancho, crece en el desarrollo y cierra en el remate. Las técnicas se adaptan al concepto, no al revés."""
+
+reglas = [
+  "Cada plano tiene un trabajo: informar, emocionar o empujar a la siguiente frase. Si no hace ninguno, sobra.",
+  "Un solo foco por plano. El texto gráfico arriba, los subtítulos abajo, el centro para el foco.",
+  "El efecto cae en su palabra: ajusta `desde` para que la capa aparezca cuando la voz la nombra.",
+  "Ritmo en escalera: plano largo, luego más corto, más corto, pausa e impacto. Algo cambia cada 2-3 s.",
+  "Si la escena está cargada, poco movimiento; si está vacía, movimiento amplio.",
+  "Continuidad antes que variedad: lo que se repite crece (torre3d sube `actual` de 1 en 1, una lista suma marcas). Fuera de eso, no repitas la misma técnica en dos frases seguidas.",
+  "Un reel, un estilo: como mucho dos paletas y una sola familia de transiciones.",
+  "Texto gráfico breve y complementario a la voz: nunca repitas en pantalla la frase que se oye.",
+]
+
+[[tecnica]]
+id = "cifra"
+cuando = "la frase da un número que impacta"
+tecnica = "número gigante que cuenta hasta el valor"
+cuando_no = "el número es secundario"
+recursos = ["contador"]
+
+[[tecnica]]
+id = "pasos"
+cuando = "enumera pasos, piezas o ingredientes (3 o más), una frase por paso"
+tecnica = "construcción que crece frase a frase"
+cuando_no = "son menos de tres elementos"
+recursos = ["torre3d", "apilado3d", "lista"]
+
+[[tecnica]]
+id = "comparacion"
+cuando = "compara dos o más cosas medibles"
+tecnica = "barras o elementos lado a lado"
+cuando_no = "la diferencia no se ve en números ni en formas"
+recursos = ["barras", "progreso"]
+
+[[tecnica]]
+id = "mito"
+cuando = "desmonta una creencia o corrige un error común"
+tecnica = "tachado y sello, corte seco"
+cuando_no = "no hay una creencia previa clara"
+recursos = ["lista", "sello", "pegatina"]
+
+[[tecnica]]
+id = "emocion"
+cuando = "cuenta una emoción o una reacción"
+tecnica = "primer plano del personaje y acercamiento lento"
+cuando_no = "no hay nadie que sienta nada"
+recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:hibrida", "personaje3d", "personaje2d"]
+
+[[tecnica]]
+id = "accion"
+cuando = "pasa una acción física que cuenta algo"
+tecnica = "la misma imagen se mueve, o un personaje la actúa"
+cuando_no = "no se mueve nada: es caro y no aporta"
+recursos = ["estrategia:video", "personaje3d", "personaje2d"]
+
+[[tecnica]]
+id = "abstracto"
+cuando = "explica un concepto abstracto"
+tecnica = "metáfora visual: un objeto que lo representa"
+cuando_no = "el concepto ya es concreto"
+recursos = ["objeto3d", "particulas3d", "estrategia:estatica", "estrategia:camara"]
+
+[[tecnica]]
+id = "cita"
+cuando = "suelta la frase clave, una cita o la tesis"
+tecnica = "tipografía cinética grande"
+cuando_no = "ya hay texto grande en pantalla"
+recursos = ["tipografia", "pegatina"]
+
+[[tecnica]]
+id = "tiempo"
+cuando = "habla de días, plazos o progreso"
+tecnica = "páginas que pasan o una barra que avanza"
+cuando_no = "el tiempo no importa"
+recursos = ["calendario", "calendario3d", "progreso"]
+
+[[tecnica]]
+id = "lugar"
+cuando = "sitúa un lugar o un contexto"
+tecnica = "plano general que se asienta, con escenario"
+cuando_no = "ya se vio ese lugar justo antes"
+recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:hibrida", "escenario3d"]
+
+[[tecnica]]
+id = "reto"
+cuando = "propone un reto de atención o percepción al espectador"
+tecnica = "juego en pantalla que el espectador sigue"
+cuando_no = "el reel no gira en torno al reto"
+recursos = ["pelota"]
+
+[[tecnica]]
+id = "dato"
+cuando = "da un dato concreto (nombre, lugar, documento, precio) que conviene leer"
+tecnica = "cartel o documento que entra con golpe"
+cuando_no = "el dato se entiende solo con la voz"
+recursos = ["pegatina", "recibo", "sello", "tipografia"]
+
+[[tecnica]]
+id = "giro"
+cuando = "la historia cambia de dirección"
+tecnica = "transición marcada (barrido o destello) y cambio de técnica"
+cuando_no = "no hay cambio de bloque"
+recursos = ["transicion"]
+
+[[tecnica]]
+id = "remate"
+cuando = "cierra el reel"
+tecnica = "vuelta al motivo del gancho (callback) o la cámara se aleja para ver el todo"
+cuando_no = "el remate es solo verbal y la imagen no aporta"
+recursos = ["*"]
