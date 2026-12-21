@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { Barras, Contador, Progreso } from "./Datos";
 import { Calendario, ListaEscrita, Recibo, Sello } from "./Papel";
 import { Pelota } from "./Pelota";
+import { Pegatina, type ColorPegatina } from "./Pegatina";
+import { Personaje2D, type Expresion2D, type Pose } from "./Personaje2D";
 import { Tipografia } from "./Tipo";
 import { avance, paletas, type Colores, type Paleta } from "./timing";
 
@@ -15,7 +17,10 @@ export type Grafico =
   | { tipo: "lista"; items: string[]; etiqueta?: string; marcadas?: number }
   | { tipo: "sello"; texto: string }
   | { tipo: "recibo"; etiqueta: string; items: string[]; total: string }
-  | { tipo: "pelota"; senuelos: number; silueta?: "persona" | "ninguna"; rotulo?: string };
+  | { tipo: "pelota"; senuelos: number; silueta?: "persona" | "ninguna"; rotulo?: string }
+  | { tipo: "pegatina"; texto: string; color?: ColorPegatina; icono?: "check" | "cruz" | null; giro?: number }
+  | { tipo: "personaje2d"; pose?: Pose; expresion?: Expresion2D; habla?: boolean;
+      pelo?: "corto" | "largo" | "rizado" | "calvo"; ropa?: string };
 
 export type Capa<T = Grafico> = {
   grafico: T;
@@ -36,6 +41,8 @@ export const DibujarGrafico = ({ grafico, duracion, color }: { grafico: Grafico;
     case "sello": return <Sello {...props} {...grafico} />;
     case "recibo": return <Recibo {...props} {...grafico} />;
     case "pelota": return <Pelota {...grafico} duracion={duracion} />;
+    case "pegatina": return <Pegatina {...grafico} />;
+    case "personaje2d": return <Personaje2D {...grafico} />;
   }
 };
 

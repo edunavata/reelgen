@@ -1,0 +1,163 @@
+{
+  "titulo": "Un negocio en cinco piezas",
+  "titular": "",
+  "musica": "",
+  "frases": [
+    {
+      "texto": "Con cinco piezas montas un negocio, y casi todo el mundo empieza por la quinta.",
+      "visual": {
+        "estrategia": "procedural_2d",
+        "paleta": "tinta",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "5 PIEZAS",
+              "color": "amarillo",
+              "giro": -4
+            },
+            "posicion": "arriba"
+          },
+          {
+            "grafico": {
+              "tipo": "contador",
+              "valor": 5,
+              "etiqueta": "piezas"
+            },
+            "posicion": "centro",
+            "desde": 0.25
+          }
+        ],
+        "intencion": "cifra"
+      }
+    },
+    {
+      "texto": "Uno: un problema que alguien ya paga por resolver.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "tinta",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "torre3d",
+              "pisos": 5,
+              "actual": 1,
+              "llegada": 0.1
+            },
+            "posicion": "fondo"
+          }
+        ],
+        "intencion": "pasos"
+      }
+    },
+    {
+      "texto": "Dos: diez clientes que te digan que sí antes de tener producto.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "tinta",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "torre3d",
+              "pisos": 5,
+              "actual": 2,
+              "llegada": 0.1
+            },
+            "posicion": "fondo"
+          }
+        ],
+        "intencion": "pasos"
+      }
+    },
+    {
+      "texto": "Tres: la versión más fea que puedas cobrar.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "tinta",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "torre3d",
+              "pisos": 5,
+              "actual": 3,
+              "llegada": 0.1
+            },
+            "posicion": "fondo"
+          }
+        ],
+        "intencion": "pasos"
+      }
+    },
+    {
+      "texto": "Cuatro: un canal para encontrar al cliente once.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "tinta",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "torre3d",
+              "pisos": 5,
+              "actual": 4,
+              "llegada": 0.1
+            },
+            "posicion": "fondo"
+          }
+        ],
+        "intencion": "pasos"
+      }
+    },
+    {
+      "texto": "Y cinco, por fin: el logo.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "tinta",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "torre3d",
+              "pisos": 5,
+              "actual": 5,
+              "llegada": 0.35
+            },
+            "posicion": "fondo"
+          }
+        ],
+        "intencion": "pasos"
+      }
+    },
+    {
+      "texto": "Si empezaste por el logo, enhorabuena: tienes el tejado sin edificio.",
+      "visual": {
+        "estrategia": "procedural_2d",
+        "paleta": "tinta",
+        "intencion": "remate",
+        "transicion": "destello",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "personaje2d",
+              "pose": "piensa",
+              "expresion": "triste",
+              "pelo": "rizado",
+              "ropa": "#d24a3a"
+            },
+            "posicion": "abajo"
+          },
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "SIN EDIFICIO",
+              "color": "rojo",
+              "icono": "cruz",
+              "giro": -5
+            },
+            "posicion": "arriba",
+            "desde": 0.45
+          }
+        ]
+      }
+    }
+  ],
+  "concepto": "un negocio se construye como un edificio: de los cimientos al tejado"
+}

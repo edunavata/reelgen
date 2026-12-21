@@ -36,6 +36,7 @@ class Frase(BaseModel):
 class Guion(BaseModel):
     titulo: str = Field(min_length=1)
     titular: str = ""  # 2-5 palabras en pantalla durante la primera frase
+    concepto: str = ""  # metafora visual del reel (modo visual): guia todas las tecnicas
     personaje: str | None = None  # en ingles: identidad fija del protagonista
     frases: list[Frase] = Field(min_length=1)
     clave: list[str] = []  # palabras literales con golpe de zoom

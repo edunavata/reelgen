@@ -4,6 +4,7 @@ import { Escenario, type Vista } from "./Escenario";
 import { Apilado3D, Calendario3D, Objeto3D, type Objeto } from "./Modelos";
 import { Torre3D } from "./Torre";
 import { Personaje3D, type Accion, type Expresion } from "./Personaje3D";
+import { Escenario3D } from "./Escenario3D";
 import type { ContextoGrafico } from "../timing";
 
 export type Grafico3D = (
@@ -13,6 +14,7 @@ export type Grafico3D = (
   | { tipo: "particulas3d"; cantidad: number }
   | { tipo: "torre3d"; pisos: number; actual: number; llegada?: number }
   | { tipo: "personaje3d"; accion: Accion; expresion?: Expresion | null }
+  | { tipo: "escenario3d"; escena: "barrio" | "barrio_noche"; accion?: Accion | null }
 ) & { camara?: Vista; particulas?: number };
 
 const Particulas = ({ cantidad, duracion, color }: ContextoGrafico & { cantidad: number }) => {
@@ -45,6 +47,7 @@ export const Dibujar3D = ({ grafico, duracion, color, completo }: ContextoGrafic
   const props = { duracion, color };
   // La torre trae su propio cielo, ciudad y bloom, y ocupa toda la pantalla.
   if (grafico.tipo === "torre3d") return <Torre3D {...grafico} duracion={duracion} />;
+  if (grafico.tipo === "escenario3d") return <Escenario3D {...grafico} duracion={duracion} />;
   return (
     <Escenario {...props} vista={grafico.camara ?? "orbita"} completo={completo} hijos={
       <>

@@ -15,6 +15,7 @@ from ..direccion import errores_direccion, texto_direccion
 from ..errores import ConfigError, ProviderError
 from ..modelos import Guion, errores_de_guion
 from ..providers.base import LLMProvider
+from ..tecnicas import errores_composicion
 from .base import Contexto, Paso
 from .musica import lista_animos
 
@@ -103,6 +104,8 @@ class PasoGuion(Paso):
             guion, errores = parsear(r.texto)
             if guion and not errores:
                 errores = errores_direccion(guion, ctx.cfg, ctx.carpeta)
+            if guion and not errores and g.visual != "clasico":
+                errores = errores_composicion(guion)
             if guion and not errores:
                 escribir_atomico(ctx.ruta("guion.json"), guion.model_dump_json(indent=2))
                 ctx.meta.prompt_guion = sha(sistema)

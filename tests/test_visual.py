@@ -197,3 +197,23 @@ def test_pelota_y_personaje3d_validan_sus_parametros() -> None:
         visual("procedural_3d", {"tipo": "personaje3d", "accion": "vuela"})
     with pytest.raises(ValidationError):
         visual("procedural_2d", {"tipo": "pelota", "senuelos": 9})
+
+
+def test_pegatina_personaje2d_y_escenario3d() -> None:
+    def visual(estrategia: str, *graficos: dict[str, object]) -> Visual:
+        return Visual.model_validate(
+            {"estrategia": estrategia, "capas": [{"grafico": g} for g in graficos]}
+        )
+
+    plano = visual(
+        "procedural_2d",
+        {"tipo": "pegatina", "texto": "VILLAVERDE ALTO", "color": "rojo"},
+        {"tipo": "personaje2d", "pose": "movil", "expresion": "sorpresa", "habla": True},
+    )
+    assert [c.grafico.tipo for c in plano.capas] == ["pegatina", "personaje2d"]
+    barrio = visual(
+        "procedural_3d", {"tipo": "escenario3d", "escena": "barrio", "accion": "saluda"}
+    )
+    assert barrio.capas[0].posicion == "fondo"
+    with pytest.raises(ValidationError):
+        visual("procedural_2d", {"tipo": "personaje2d", "ropa": "azul"})

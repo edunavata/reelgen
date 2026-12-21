@@ -85,6 +85,27 @@ class Pelota(Declarativo):
     rotulo: Corto = "SIGUE LA PELOTA ROJA"
 
 
+class Pegatina(Declarativo):
+    """Cartel tipo pegatina con borde blanco que entra con golpe. Para datos que conviene leer."""
+
+    tipo: Literal["pegatina"]
+    texto: Annotated[str, Field(min_length=1, max_length=28)]
+    color: Literal["rojo", "azul", "amarillo", "verde", "blanco"] = "rojo"
+    icono: Literal["check", "cruz"] | None = None
+    giro: float = Field(default=-4, ge=-12, le=12)
+
+
+class Personaje2D(Declarativo):
+    """Personaje plano 2D en SVG con pose y expresión; parpadea y mueve la boca si habla."""
+
+    tipo: Literal["personaje2d"]
+    pose: Literal["quieto", "saluda", "celebra", "piensa", "movil"] = "quieto"
+    expresion: Literal["neutra", "feliz", "sorpresa", "triste", "enfado"] = "neutra"
+    habla: bool = False
+    pelo: Literal["corto", "largo", "rizado", "calvo"] = "corto"
+    ropa: Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")] = "#41507e"
+
+
 class TresD(Declarativo):
     camara: Literal["orbita", "frontal", "detalle"] = "orbita"
     particulas: int = Field(default=0, ge=0, le=120)
@@ -131,6 +152,29 @@ class Personaje3D(TresD):
     expresion: Literal["sorpresa", "enfado", "tristeza"] | None = None
 
 
+class Escenario3D(TresD):
+    """Maqueta de barrio con modelos de Kenney (CC0), a pantalla completa, con robot opcional."""
+
+    tipo: Literal["escenario3d"]
+    escena: Literal["barrio", "barrio_noche"] = "barrio"
+    accion: (
+        Literal[
+            "espera",
+            "saluda",
+            "baila",
+            "si",
+            "no",
+            "pulgar",
+            "salta",
+            "anda",
+            "corre",
+            "golpe",
+            "cae",
+        ]
+        | None
+    ) = None
+
+
 class Particulas3D(TresD):
     tipo: Literal["particulas3d"]
     cantidad: int = Field(ge=1, le=120)
@@ -138,7 +182,8 @@ class Particulas3D(TresD):
 
 Grafico = Annotated[
     Tipografia | Contador | Barras | Progreso | Calendario | Lista | Sello | Recibo | Pelota
-    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D | Personaje3D,
+    | Pegatina | Personaje2D
+    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D | Personaje3D | Escenario3D,
     Field(discriminator="tipo"),
 ]  # fmt: skip
 
@@ -194,6 +239,7 @@ class RecursoVisual(Declarativo):
 
 class Visual(Declarativo):
     estrategia: Estrategia
+    intencion: Annotated[str, Field(max_length=20)] | None = None  # id de prompts/tecnicas.toml
     capas: list[CapaVisual] = Field(default_factory=list, max_length=6)
     paleta: Paleta = "crema"
     transicion: Literal["barrido", "destello"] | None = None
@@ -250,5 +296,8 @@ COMPONENTES: dict[str, tuple[int, str]] = {
     "particulas3d": (1, "tres/Grafico3D.tsx"),
     "torre3d": (1, "tres/Torre.tsx"),
     "pelota": (1, "Pelota.tsx"),
-    "personaje3d": (1, "tres/Personaje3D.tsx"),
+    "personaje3d": (2, "tres/Personaje3D.tsx"),
+    "pegatina": (1, "Pegatina.tsx"),
+    "personaje2d": (1, "Personaje2D.tsx"),
+    "escenario3d": (1, "tres/Escenario3D.tsx"),
 }

@@ -223,7 +223,7 @@ const Camara = ({ actual, p }: { actual: number; p: number }) => {
     const radio = 11.5 + 0.45 * k;
     const giro = 0.62 + 0.09 * k;
     camera.position.set(Math.sin(giro) * radio, mira + 3.6, Math.cos(giro) * radio);
-    camera.lookAt(0, mira + 0.9, 0);
+    camera.lookAt(0, mira - 0.5, 0); // la planta activa queda en la mitad alta: abajo van los subtítulos
     camera.updateMatrixWorld();
   }, [camera, actual, p]);
   return null;
