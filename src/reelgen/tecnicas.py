@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from .config import raiz
 from .modelos import Guion
-from .visual import COMPONENTES, Estrategia, Torre3D, Visual
+from .visual import COMPONENTES, Emoji, Estrategia, Objetos3D, Pegatina, Torre3D, Visual
 
 
 class Tecnica(BaseModel):
@@ -21,9 +21,16 @@ class Tecnica(BaseModel):
     recursos: list[str] = Field(min_length=1)
 
 
+class Mundo(BaseModel):
+    descripcion: str
+    recursos: list[str] = Field(min_length=1)
+
+
 class Gramatica(BaseModel):
     concepto: str
+    gusto: list[str]
     reglas: list[str]
+    mundos: dict[str, Mundo]
     tecnica: list[Tecnica]
 
     @property
@@ -58,9 +65,12 @@ def texto_tecnicas() -> str:
         + "\n".join(f"- `{t.id}`: {t.tecnica}." for t in g.tecnica if t.recursos == ["*"])
     )
     reglas = "\n".join(f"{i}. {r}" for i, r in enumerate(g.reglas, 1))
+    gusto = "\n".join(f"- {r}" for r in g.gusto)
+    mundos = "\n".join(f"- `{n}`: {m.descripcion}." for n, m in g.mundos.items())
     return (
         "Dirección artística. Eres también el director de arte: guion e imagen salen de la misma "
-        f"decisión.\n\n{g.concepto}\n\nPara cada frase decide qué tiene que entender o sentir el "
+        f"decisión.\n\n{g.concepto}\n\nCriterio:\n{gusto}\n\nMundos visuales:\n{mundos}\n\n"
+        "Para cada frase decide qué tiene que entender o sentir el "
         "espectador, pon esa intención en `visual.intencion` y aplica su técnica:\n"
         f"{filas}\n\nReglas de composición:\n{reglas}\n\n"
         'Añade al JSON del guion `"concepto": "la metáfora visual en una frase"` y en cada '
@@ -77,7 +87,26 @@ def _tipos(visual: Visual) -> set[str]:
 
 
 def _principal(visual: Visual) -> str:
-    return visual.capas[0].grafico.tipo if visual.capas else f"estrategia:{visual.estrategia}"
+    if not visual.capas:
+        return f"estrategia:{visual.estrategia}"
+    gr = visual.capas[0].grafico
+    # Dos bodegones seguidos son planos distintos si cambia el protagonista.
+    return f"objetos3d:{gr.objetos[0].modelo}" if isinstance(gr, Objetos3D) else gr.tipo
+
+
+def mundo(visual: Visual) -> str | None:
+    """Mundo visual del plano según su pieza principal; las capas de acento no cuentan."""
+    tipos: dict[str, str] = {r: n for n, m in gramatica().mundos.items() for r in m.recursos}
+    for capa in visual.capas:
+        gr = capa.grafico
+        if isinstance(gr, Pegatina | Emoji):
+            continue
+        if isinstance(gr, Objetos3D):
+            return "neon" if gr.fondo in ("neon", "noche") else "maqueta"
+        return tipos.get(gr.tipo)
+    if visual.estrategia in ("procedural_2d", "procedural_3d"):
+        return None
+    return tipos.get(f"estrategia:{visual.estrategia}")
 
 
 def errores_composicion(g: Guion) -> list[str]:
@@ -122,4 +151,36 @@ def errores_composicion(g: Guion) -> list[str]:
     paletas = {f.visual.paleta for f in g.frases if f.visual}
     if len(paletas) > 2:
         e.append(f"usas {len(paletas)} paletas; como mucho dos por reel")
+    e += _errores_mundo(g) + _errores_gancho(g)
     return e
+
+
+def _errores_mundo(g: Guion) -> list[str]:
+    e: list[str] = []
+    actual: str | None = None
+    vistos: set[str] = set()
+    for i, frase in enumerate(g.frases, 1):
+        if frase.visual is None or (m := mundo(frase.visual)) is None:
+            continue
+        vistos.add(m)
+        if actual is not None and m != actual:
+            if not frase.visual.transicion:
+                e.append(
+                    f"la frase {i} cambia del mundo {actual} al {m} sin `transicion`: "
+                    "cambiar de mundo es un giro y se marca"
+                )
+        actual = m
+    if len(vistos) > 2:
+        e.append(
+            f"el reel mezcla {len(vistos)} mundos visuales ({', '.join(sorted(vistos))}); como mucho dos"
+        )
+    return e
+
+
+def _errores_gancho(g: Guion) -> list[str]:
+    primera = g.frases[0].visual if g.frases else None
+    if primera is None or not primera.capas:
+        return []
+    if min(c.desde for c in primera.capas) > 0.1:
+        return ["en la frase 1 algo tiene que aparecer desde el principio (`desde` 0)"]
+    return []

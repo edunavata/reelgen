@@ -2,25 +2,61 @@
 # De aquí salen la parte de dirección del prompt y la validación (src/reelgen/tecnicas.py).
 # `recursos`: tipos de gráfico de prompts/visual.md o "estrategia:<nombre>". Vale con uno.
 
-concepto = """Antes de escribir, piensa tres metáforas visuales para la idea, descarta la más obvia y quédate con la más clara y sorprendente. Ese motivo (un edificio que se construye, una partida, un experimento...) es el `concepto` del reel: aparece en el gancho, crece en el desarrollo y cierra en el remate. Las técnicas se adaptan al concepto, no al revés."""
+concepto = """Antes de escribir, piensa tres metáforas visuales para la idea, descarta la más obvia y quédate con la más clara y sorprendente. Una metáfora sirve si aclara la idea, no si solo adorna: define qué objeto representa qué y qué acción visible lo cuenta (un negocio es un edificio que sube planta a planta; el ahorro es una hucha que se llena; la procrastinación es una pila de platos que crece). Ese motivo es el `concepto` del reel: aparece en el gancho, crece en el desarrollo y vuelve en el remate. Las técnicas se adaptan al concepto, no al revés."""
+
+# Gusto: lo que un director de arte decide antes de elegir piezas.
+gusto = [
+  "Elige un mundo visual para el reel (ver mundos) y quédate en él. Como mucho dos mundos por reel, y cada cambio de mundo es un giro que se marca con `transicion` (volver al primero en el remate vale).",
+  "El primer segundo decide si se quedan: en la frase 1 algo grande se mueve o aparece desde el principio (`desde` 0) y el texto gráfico plantea la tensión en 2-5 palabras.",
+  "Una metáfora ambigua lleva una etiqueta literal (pegatina o rótulo) la primera vez que sale; después ya no hace falta.",
+  "Lo concreto gana: un objeto reconocible (biblioteca 3D, emoji) comunica antes que un texto. Usa texto gráfico solo para lo que hay que leer: cifras, nombres, la frase clave.",
+  "Contraste antes que adorno: fondo y foco se separan por color o luz; nada de cinco cosas brillando a la vez.",
+  "Los recursos se ganan su sitio: un emoji o una pegatina por frase como mucho, y no en todas. El silencio visual también es ritmo.",
+]
 
 reglas = [
   "Cada plano tiene un trabajo: informar, emocionar o empujar a la siguiente frase. Si no hace ninguno, sobra.",
-  "Un solo foco por plano. El texto gráfico arriba, los subtítulos abajo, el centro para el foco.",
+  "Un solo foco por plano. El texto gráfico arriba (debajo de la franja superior de la app), los subtítulos en el tercio inferior, el centro para el foco. Nada importante en el 15 % de abajo ni pegado a los bordes.",
   "El efecto cae en su palabra: ajusta `desde` para que la capa aparezca cuando la voz la nombra.",
-  "Ritmo en escalera: plano largo, luego más corto, más corto, pausa e impacto. Algo cambia cada 2-3 s.",
+  "Ritmo en escalera: plano largo, luego más corto, más corto, pausa e impacto. Algo cambia cada 2-3 s; se corta al terminar la idea, no a mitad.",
   "Si la escena está cargada, poco movimiento; si está vacía, movimiento amplio.",
   "Continuidad antes que variedad: lo que se repite crece (torre3d sube `actual` de 1 en 1, una lista suma marcas). Fuera de eso, no repitas la misma técnica en dos frases seguidas.",
-  "Un reel, un estilo: como mucho dos paletas y una sola familia de transiciones.",
-  "Texto gráfico breve y complementario a la voz: nunca repitas en pantalla la frase que se oye.",
+  "Un reel, un estilo: como mucho dos paletas, dos mundos y una sola familia de transiciones.",
+  "Texto gráfico breve (2-5 palabras, se lee en un segundo) y complementario a la voz: nunca repitas en pantalla la frase que se oye.",
 ]
+
+# Mundos visuales: familias de piezas que comparten luz, materia y ritmo. `objetos3d` cae en
+# neon si su fondo es neon o noche, y en maqueta si no. pegatina y emoji son capas de acento y
+# valen en cualquier mundo.
+[mundos.plano]
+descripcion = "2D plano y gráfico: tipografía, datos, papel, personaje plano, juegos"
+recursos = ["tipografia", "contador", "barras", "progreso", "calendario", "lista", "sello", "recibo", "personaje2d", "pelota"]
+
+[mundos.maqueta]
+descripcion = "3D de juguete con luz de estudio o de día: bodegones, barrio, robot, apilados"
+recursos = ["objetos3d", "escenario3d", "personaje3d", "calendario3d", "apilado3d", "objeto3d", "particulas3d"]
+
+[mundos.neon]
+descripcion = "3D nocturno con neón y brillo: torre, bodegones con fondo neon o noche"
+recursos = ["torre3d"]
+
+[mundos.imagen]
+descripcion = "imagen o vídeo generado o local (cuesta dinero salvo medios locales)"
+recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:video", "estrategia:hibrida"]
+
+[[tecnica]]
+id = "gancho"
+cuando = "es la primera frase"
+tecnica = "lo más visual del reel ya en el primer segundo: el concepto aparece o un objeto entra con golpe, con 2-5 palabras de tensión arriba"
+cuando_no = "nunca: la frase 1 siempre es gancho o una intención más concreta con algo que aparece en `desde` 0"
+recursos = ["*"]
 
 [[tecnica]]
 id = "cifra"
 cuando = "la frase da un número que impacta"
-tecnica = "número gigante que cuenta hasta el valor"
+tecnica = "número gigante que cuenta hasta el valor, el número hecho montón (apilado3d) o hecho objeto (numero_0..9 en objetos3d)"
 cuando_no = "el número es secundario"
-recursos = ["contador"]
+recursos = ["contador", "apilado3d", "objetos3d"]
 
 [[tecnica]]
 id = "pasos"
@@ -37,6 +73,13 @@ cuando_no = "la diferencia no se ve en números ni en formas"
 recursos = ["barras", "progreso"]
 
 [[tecnica]]
+id = "contraste"
+cuando = "enfrenta dos cosas no medibles: antes y después, esto contra aquello"
+tecnica = "dos objetos en el mismo plano, protagonista grande y rival pequeño, o pegatina check contra cruz"
+cuando_no = "una de las dos no se puede ver"
+recursos = ["objetos3d", "pegatina"]
+
+[[tecnica]]
 id = "mito"
 cuando = "desmonta una creencia o corrige un error común"
 tecnica = "tachado y sello, corte seco"
@@ -46,23 +89,30 @@ recursos = ["lista", "sello", "pegatina"]
 [[tecnica]]
 id = "emocion"
 cuando = "cuenta una emoción o una reacción"
-tecnica = "primer plano del personaje y acercamiento lento"
+tecnica = "personaje con la expresión y acercamiento lento; o el emoji que la resume latiendo"
 cuando_no = "no hay nadie que sienta nada"
-recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:hibrida", "personaje3d", "personaje2d"]
+recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:hibrida", "personaje3d", "personaje2d", "emoji"]
 
 [[tecnica]]
 id = "accion"
 cuando = "pasa una acción física que cuenta algo"
-tecnica = "la misma imagen se mueve, o un personaje la actúa"
+tecnica = "un personaje, animal o maniquí la actúa (animaciones de la biblioteca), o la misma imagen se mueve"
 cuando_no = "no se mueve nada: es caro y no aporta"
-recursos = ["estrategia:video", "personaje3d", "personaje2d"]
+recursos = ["estrategia:video", "personaje3d", "personaje2d", "objetos3d"]
 
 [[tecnica]]
-id = "abstracto"
+id = "simbolo"
 cuando = "explica un concepto abstracto"
-tecnica = "metáfora visual: un objeto que lo representa"
+tecnica = "metáfora visual: un objeto de la biblioteca que lo representa, solo y grande, con etiqueta literal si es ambiguo"
 cuando_no = "el concepto ya es concreto"
-recursos = ["objeto3d", "particulas3d", "estrategia:estatica", "estrategia:camara"]
+recursos = ["objetos3d", "objeto3d", "emoji", "particulas3d", "estrategia:estatica", "estrategia:camara"]
+
+[[tecnica]]
+id = "escena"
+cuando = "describe una situación cotidiana (alguien en casa, en la calle, con su perro)"
+tecnica = "escena pequeña: maniquí o animal con dos o tres muebles u objetos en escala real"
+cuando_no = "la situación no aporta nada a la idea"
+recursos = ["objetos3d", "personaje2d", "escenario3d", "estrategia:estatica", "estrategia:hibrida"]
 
 [[tecnica]]
 id = "cita"
@@ -83,7 +133,14 @@ id = "lugar"
 cuando = "sitúa un lugar o un contexto"
 tecnica = "plano general que se asienta, con escenario"
 cuando_no = "ya se vio ese lugar justo antes"
-recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:hibrida", "escenario3d"]
+recursos = ["estrategia:estatica", "estrategia:camara", "estrategia:hibrida", "escenario3d", "objetos3d"]
+
+[[tecnica]]
+id = "reaccion"
+cuando = "la voz hace una pausa cómica, una exageración o una alarma"
+tecnica = "golpe corto: emoji que entra o llueve, o pegatina con emoji"
+cuando_no = "la frase ya tiene su golpe visual"
+recursos = ["emoji", "pegatina"]
 
 [[tecnica]]
 id = "reto"
@@ -102,7 +159,7 @@ recursos = ["pegatina", "recibo", "sello", "tipografia"]
 [[tecnica]]
 id = "giro"
 cuando = "la historia cambia de dirección"
-tecnica = "transición marcada (barrido o destello) y cambio de técnica"
+tecnica = "transición marcada (barrido o destello) y cambio de técnica; es el único sitio para cambiar de mundo"
 cuando_no = "no hay cambio de bloque"
 recursos = ["transicion"]
 
