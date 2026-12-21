@@ -1,0 +1,887 @@
+[
+ {
+  "nombre": "sofa",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.85
+ },
+ {
+  "nombre": "sofa_pequeno",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.85
+ },
+ {
+  "nombre": "silla",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.95
+ },
+ {
+  "nombre": "taburete",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.65
+ },
+ {
+  "nombre": "mesa",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.75
+ },
+ {
+  "nombre": "mesa_grande",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.75
+ },
+ {
+  "nombre": "cama",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.6
+ },
+ {
+  "nombre": "cama_doble",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.6
+ },
+ {
+  "nombre": "mesilla",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.55
+ },
+ {
+  "nombre": "estanteria",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 1.9
+ },
+ {
+  "nombre": "balda",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.3
+ },
+ {
+  "nombre": "comoda",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.9
+ },
+ {
+  "nombre": "planta",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.6
+ },
+ {
+  "nombre": "planta_alta",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 1.4
+ },
+ {
+  "nombre": "nevera",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 1.8
+ },
+ {
+  "nombre": "horno",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.9
+ },
+ {
+  "nombre": "fregadero",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.9
+ },
+ {
+  "nombre": "plato",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.03
+ },
+ {
+  "nombre": "lampara_pie",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 1.7
+ },
+ {
+  "nombre": "flexo",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.45
+ },
+ {
+  "nombre": "lampara_techo",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.5
+ },
+ {
+  "nombre": "vater",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.8
+ },
+ {
+  "nombre": "lavadora",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.85
+ },
+ {
+  "nombre": "banera",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.6
+ },
+ {
+  "nombre": "papelera",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.4
+ },
+ {
+  "nombre": "puerta",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 2.1
+ },
+ {
+  "nombre": "ventana",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 1.5
+ },
+ {
+  "nombre": "alfombra",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 0.02
+ },
+ {
+  "nombre": "cortinas",
+  "grupo": "casa",
+  "animaciones": [],
+  "metros": 2.3
+ },
+ {
+  "nombre": "casa_baja",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 4
+ },
+ {
+  "nombre": "edificio_2",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 7
+ },
+ {
+  "nombre": "edificio_balcon",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 10
+ },
+ {
+  "nombre": "edificio_4",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 13
+ },
+ {
+  "nombre": "edificio_alto",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 20
+ },
+ {
+  "nombre": "semaforo",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 3.5
+ },
+ {
+  "nombre": "farola",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 5
+ },
+ {
+  "nombre": "senal_stop",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 2.5
+ },
+ {
+  "nombre": "senal_prohibido",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 2.5
+ },
+ {
+  "nombre": "ordenador",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 0.5
+ },
+ {
+  "nombre": "pantalla",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 0.7
+ },
+ {
+  "nombre": "antena",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 3
+ },
+ {
+  "nombre": "cartel_neon",
+  "grupo": "ciudad",
+  "animaciones": [],
+  "metros": 1.5
+ },
+ {
+  "nombre": "arbol",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 6
+ },
+ {
+  "nombre": "arbol_otono",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 6
+ },
+ {
+  "nombre": "arbol_seco",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 5
+ },
+ {
+  "nombre": "pino",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 8
+ },
+ {
+  "nombre": "palmera",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 7
+ },
+ {
+  "nombre": "arbusto",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "cactus",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 2
+ },
+ {
+  "nombre": "roca",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "tronco",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.4
+ },
+ {
+  "nombre": "flores",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.4
+ },
+ {
+  "nombre": "manzana",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.08
+ },
+ {
+  "nombre": "naranja",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.08
+ },
+ {
+  "nombre": "calabaza",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.35
+ },
+ {
+  "nombre": "seta",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.12
+ },
+ {
+  "nombre": "maiz",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.25
+ },
+ {
+  "nombre": "lechuga",
+  "grupo": "naturaleza",
+  "animaciones": [],
+  "metros": 0.2
+ },
+ {
+  "nombre": "movil",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.15
+ },
+ {
+  "nombre": "mochila",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.5
+ },
+ {
+  "nombre": "bateria",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.06
+ },
+ {
+  "nombre": "hoguera",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.8
+ },
+ {
+  "nombre": "botiquin",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.15
+ },
+ {
+  "nombre": "radio",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.25
+ },
+ {
+  "nombre": "tienda_campana",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1.5
+ },
+ {
+  "nombre": "botella",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.25
+ },
+ {
+  "nombre": "lata",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.12
+ },
+ {
+  "nombre": "cerilla",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.05
+ },
+ {
+  "nombre": "bidon",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.45
+ },
+ {
+  "nombre": "brujula",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.05
+ },
+ {
+  "nombre": "sarten",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.08
+ },
+ {
+  "nombre": "cofre_oro",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.6
+ },
+ {
+  "nombre": "lingotes",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.15
+ },
+ {
+  "nombre": "corona",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.2
+ },
+ {
+  "nombre": "corazon",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.3
+ },
+ {
+  "nombre": "corazon_roto",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.3
+ },
+ {
+  "nombre": "llave",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.08
+ },
+ {
+  "nombre": "candado",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.1
+ },
+ {
+  "nombre": "libro",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.05
+ },
+ {
+  "nombre": "pocion",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.2
+ },
+ {
+  "nombre": "cristal",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.4
+ },
+ {
+  "nombre": "pergamino",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.3
+ },
+ {
+  "nombre": "moneda",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.03
+ },
+ {
+  "nombre": "estrella",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.4
+ },
+ {
+  "nombre": "rayo",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.5
+ },
+ {
+  "nombre": "gema",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.1
+ },
+ {
+  "nombre": "bandera_meta",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 2
+ },
+ {
+  "nombre": "bloque_pregunta",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "bloque_exclamacion",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "bomba",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 0.4
+ },
+ {
+  "nombre": "calavera",
+  "grupo": "objetos",
+  "animaciones": [
+   "Bite_Front",
+   "Bite_InPlace",
+   "Dance",
+   "Death",
+   "HitRecieve",
+   "Idle",
+   "Jump",
+   "No",
+   "Walk",
+   "Yes"
+  ],
+  "metros": 0.25
+ },
+ {
+  "nombre": "nube",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1.5
+ },
+ {
+  "nombre": "cofre",
+  "grupo": "objetos",
+  "animaciones": [
+   "Chest_Close",
+   "Chest_Open"
+  ],
+  "metros": 0.6
+ },
+ {
+  "nombre": "escaleras",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_0",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_1",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_2",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_3",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_4",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_5",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_6",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_7",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_8",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "numero_9",
+  "grupo": "objetos",
+  "animaciones": [],
+  "metros": 1
+ },
+ {
+  "nombre": "perro",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "metros": 0.45
+ },
+ {
+  "nombre": "husky",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "metros": 0.6
+ },
+ {
+  "nombre": "lobo",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "metros": 0.8
+ },
+ {
+  "nombre": "zorro",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_2_HeadLow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_ToIdle",
+   "Walk"
+  ],
+  "metros": 0.4
+ },
+ {
+  "nombre": "vaca",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "metros": 1.5
+ },
+ {
+  "nombre": "toro",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "metros": 1.6
+ },
+ {
+  "nombre": "caballo",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "metros": 1.7
+ },
+ {
+  "nombre": "burro",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "metros": 1.3
+ },
+ {
+  "nombre": "ciervo",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "metros": 1.4
+ },
+ {
+  "nombre": "alpaca",
+  "grupo": "animales",
+  "animaciones": [
+   "Attack_Headbutt",
+   "Attack_Kick",
+   "Death",
+   "Eating",
+   "Gallop",
+   "Gallop_Jump",
+   "Idle",
+   "Idle_2",
+   "Idle_Headlow",
+   "Idle_HitReact_Left",
+   "Idle_HitReact_Right",
+   "Jump_toIdle",
+   "Walk"
+  ],
+  "metros": 1.6
+ },
+ {
+  "nombre": "maniqui",
+  "grupo": "personas",
+  "animaciones": [
+   "A_TPose",
+   "Crouch_Fwd_Loop",
+   "Crouch_Idle_Loop",
+   "Dance_Loop",
+   "Death01",
+   "Driving_Loop",
+   "Fixing_Kneeling",
+   "Hit_Chest",
+   "Hit_Head",
+   "Idle_Loop",
+   "Idle_Talking_Loop",
+   "Idle_Torch_Loop",
+   "Interact",
+   "Jog_Fwd_Loop",
+   "Jump_Land",
+   "Jump_Loop",
+   "Jump_Start",
+   "PickUp_Table",
+   "Pistol_Aim_Down",
+   "Pistol_Aim_Neutral",
+   "Pistol_Aim_Up",
+   "Pistol_Idle_Loop",
+   "Pistol_Reload",
+   "Pistol_Shoot",
+   "Punch_Cross",
+   "Punch_Enter",
+   "Punch_Jab",
+   "Push_Loop",
+   "Roll",
+   "Roll_RM",
+   "Sitting_Enter",
+   "Sitting_Exit",
+   "Sitting_Idle_Loop",
+   "Sitting_Talking_Loop",
+   "Spell_Simple_Enter",
+   "Spell_Simple_Exit",
+   "Spell_Simple_Idle_Loop",
+   "Spell_Simple_Shoot",
+   "Sprint_Loop",
+   "Swim_Fwd_Loop",
+   "Swim_Idle_Loop",
+   "Sword_Attack",
+   "Sword_Attack_RM",
+   "Sword_Idle",
+   "Walk_Formal_Loop",
+   "Walk_Loop"
+  ],
+  "metros": 1.8
+ }
+]

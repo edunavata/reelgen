@@ -4,6 +4,7 @@ import { Barras, Contador, Progreso } from "./Datos";
 import { Calendario, ListaEscrita, Recibo, Sello } from "./Papel";
 import { Pelota } from "./Pelota";
 import { Pegatina, type ColorPegatina } from "./Pegatina";
+import { Emoji, type AnimacionEmoji } from "./Emoji";
 import { Personaje2D, type Expresion2D, type Pose } from "./Personaje2D";
 import { Tipografia } from "./Tipo";
 import { avance, paletas, type Colores, type Paleta } from "./timing";
@@ -18,7 +19,8 @@ export type Grafico =
   | { tipo: "sello"; texto: string }
   | { tipo: "recibo"; etiqueta: string; items: string[]; total: string }
   | { tipo: "pelota"; senuelos: number; silueta?: "persona" | "ninguna"; rotulo?: string }
-  | { tipo: "pegatina"; texto: string; color?: ColorPegatina; icono?: "check" | "cruz" | null; giro?: number }
+  | { tipo: "pegatina"; texto: string; color?: ColorPegatina; icono?: "check" | "cruz" | null; giro?: number; emoji?: string | null }
+  | { tipo: "emoji"; emoji: string; animacion?: AnimacionEmoji | null; cantidad?: number | null }
   | { tipo: "personaje2d"; pose?: Pose; expresion?: Expresion2D; habla?: boolean;
       pelo?: "corto" | "largo" | "rizado" | "calvo"; ropa?: string };
 
@@ -42,6 +44,7 @@ export const DibujarGrafico = ({ grafico, duracion, color }: { grafico: Grafico;
     case "recibo": return <Recibo {...props} {...grafico} />;
     case "pelota": return <Pelota {...grafico} duracion={duracion} />;
     case "pegatina": return <Pegatina {...grafico} />;
+    case "emoji": return <Emoji {...grafico} />;
     case "personaje2d": return <Personaje2D {...grafico} />;
   }
 };

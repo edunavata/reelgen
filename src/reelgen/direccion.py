@@ -42,6 +42,9 @@ def inventario(carpeta: Path) -> list[str]:
 
 def texto_direccion(cfg: Config, carpeta: Path) -> str:
     guia = (raiz() / "prompts" / "visual.md").read_text(encoding="utf-8")
+    biblioteca = raiz() / "prompts" / "biblioteca.md"
+    if biblioteca.is_file():
+        guia += "\n" + biblioteca.read_text(encoding="utf-8")
     if cfg.guion.visual == "local":
         presupuesto = (
             "Modo local. Las estrategias con imagen o vídeo tienen que indicar un medio "

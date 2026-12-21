@@ -1,10 +1,13 @@
-import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { urlEmoji } from "./Emoji";
 
 // Pegatina o cartel: texto con borde blanco grueso, un poco girado, que entra con golpe y rebota.
 // Varias pegatinas en capas distintas (arriba, centro, abajo) forman los carteles tipo señal.
 
 export type ColorPegatina = "rojo" | "azul" | "amarillo" | "verde" | "blanco";
-export type PegatinaProps = { texto: string; color?: ColorPegatina; icono?: "check" | "cruz" | null; giro?: number };
+export type PegatinaProps = {
+  texto: string; color?: ColorPegatina; icono?: "check" | "cruz" | null; giro?: number; emoji?: string | null;
+};
 
 const COLORES: Record<ColorPegatina, { fondo: string; texto: string }> = {
   rojo: { fondo: "#e3262f", texto: "#ffffff" },
@@ -14,7 +17,8 @@ const COLORES: Record<ColorPegatina, { fondo: string; texto: string }> = {
   blanco: { fondo: "#ffffff", texto: "#1b1b1b" },
 };
 
-export const Pegatina = ({ texto, color = "rojo", icono, giro = -4 }: PegatinaProps) => {
+export const Pegatina = ({ texto, color = "rojo", icono, giro = -4, emoji }: PegatinaProps) => {
+  const imagen = emoji ? urlEmoji(emoji) : null;
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const golpe = spring({ frame: f, fps, config: { damping: 9, stiffness: 180, mass: 0.7 } });
@@ -32,6 +36,7 @@ export const Pegatina = ({ texto, color = "rojo", icono, giro = -4 }: PegatinaPr
         padding: "18px 44px", fontFamily: "ReelFont, sans-serif", fontWeight: 900, fontSize: tamano, lineHeight: 1.02,
         textAlign: "center", maxWidth: 880, display: "flex", alignItems: "center", gap: 22,
       }}>
+        {imagen && <Img src={imagen} style={{ width: tamano * 1.1, height: tamano * 1.1, margin: "-10px 0" }} />}
         <span>{texto}</span>
         {icono && <span style={{ fontSize: tamano * 0.8 }}>{icono === "check" ? "✓" : "✗"}</span>}
       </div>
