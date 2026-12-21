@@ -167,3 +167,20 @@ def test_contexto_resuelve_la_carpeta_antes_de_cambiar_de_directorio(
     (tmp_path / "dani").mkdir()
     ctx = pipeline.contexto(Path("dani"), Config(), Secretos(), False, False)
     assert ctx.ruta(".props.escena.json") == tmp_path / "dani/.props.escena.json"
+
+
+def test_torre3d_valida_el_paso_actual_y_ocupa_el_fondo() -> None:
+    def torre(actual: int) -> Visual:
+        return Visual.model_validate(
+            {
+                "estrategia": "procedural_3d",
+                "paleta": "tinta",
+                "capas": [{"grafico": {"tipo": "torre3d", "pisos": 8, "actual": actual}}],
+            }
+        )
+
+    capa = torre(3).capas[0]
+    assert capa.posicion == "fondo"
+    assert capa.grafico.tipo == "torre3d"
+    with pytest.raises(ValidationError, match="actual"):
+        torre(9)
