@@ -2,6 +2,7 @@ import { AbsoluteFill, Sequence, useCurrentFrame, useVideoConfig } from "remotio
 import type { ReactNode } from "react";
 import { Barras, Contador, Progreso } from "./Datos";
 import { Calendario, ListaEscrita, Recibo, Sello } from "./Papel";
+import { Pelota } from "./Pelota";
 import { Tipografia } from "./Tipo";
 import { avance, paletas, type Colores, type Paleta } from "./timing";
 
@@ -13,7 +14,8 @@ export type Grafico =
   | { tipo: "calendario"; dias: string[]; etiqueta: string }
   | { tipo: "lista"; items: string[]; etiqueta?: string; marcadas?: number }
   | { tipo: "sello"; texto: string }
-  | { tipo: "recibo"; etiqueta: string; items: string[]; total: string };
+  | { tipo: "recibo"; etiqueta: string; items: string[]; total: string }
+  | { tipo: "pelota"; senuelos: number; silueta?: "persona" | "ninguna"; rotulo?: string };
 
 export type Capa<T = Grafico> = {
   grafico: T;
@@ -33,6 +35,7 @@ export const DibujarGrafico = ({ grafico, duracion, color }: { grafico: Grafico;
     case "lista": return <ListaEscrita {...props} {...grafico} />;
     case "sello": return <Sello {...props} {...grafico} />;
     case "recibo": return <Recibo {...props} {...grafico} />;
+    case "pelota": return <Pelota {...grafico} duracion={duracion} />;
   }
 };
 

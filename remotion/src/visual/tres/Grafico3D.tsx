@@ -3,6 +3,7 @@ import { random, useCurrentFrame } from "remotion";
 import { Escenario, type Vista } from "./Escenario";
 import { Apilado3D, Calendario3D, Objeto3D, type Objeto } from "./Modelos";
 import { Torre3D } from "./Torre";
+import { Personaje3D, type Accion, type Expresion } from "./Personaje3D";
 import type { ContextoGrafico } from "../timing";
 
 export type Grafico3D = (
@@ -11,6 +12,7 @@ export type Grafico3D = (
   | { tipo: "objeto3d"; objeto: Objeto }
   | { tipo: "particulas3d"; cantidad: number }
   | { tipo: "torre3d"; pisos: number; actual: number; llegada?: number }
+  | { tipo: "personaje3d"; accion: Accion; expresion?: Expresion | null }
 ) & { camara?: Vista; particulas?: number };
 
 const Particulas = ({ cantidad, duracion, color }: ContextoGrafico & { cantidad: number }) => {
@@ -49,6 +51,7 @@ export const Dibujar3D = ({ grafico, duracion, color, completo }: ContextoGrafic
         {grafico.tipo === "calendario3d" && <Calendario3D {...props} {...grafico} />}
         {grafico.tipo === "apilado3d" && <Apilado3D {...props} {...grafico} />}
         {grafico.tipo === "objeto3d" && <Objeto3D {...props} {...grafico} />}
+        {grafico.tipo === "personaje3d" && <Personaje3D {...props} accion={grafico.accion} expresion={grafico.expresion} />}
         {grafico.tipo === "particulas3d" && <Particulas {...props} cantidad={grafico.cantidad} />}
         {!!grafico.particulas && <Particulas {...props} cantidad={grafico.particulas} />}
       </>

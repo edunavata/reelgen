@@ -22,6 +22,8 @@ Capas disponibles. Cada una tiene `grafico`, `posicion` (arriba, centro, abajo o
 - `{"tipo":"apilado3d","cantidad":7}` para táperes u objetos de forma similar.
 - `{"tipo":"objeto3d","objeto":"pizza"}` también admite `mancuerna` o `croqueta`.
 - `{"tipo":"torre3d","pisos":8,"actual":3}` para listas de pasos o piezas ("con ocho piezas…"): torre de neón sobre una ciudad nocturna, a pantalla completa. Úsala en frases seguidas, una por paso, subiendo `actual` de 1 en 1 con el mismo `pisos`: cada frase añade una planta y la cámara sube sin saltos. `llegada` (0 a 1, por defecto 0,12) marca cuándo encaja la planta nueva; ajústala a la palabra del número.
+- `{"tipo":"personaje3d","accion":"saluda","expresion":"sorpresa"}`: robot 3D low-poly que actúa la frase. `accion`: espera, saluda, baila, si, no, pulgar, salta, anda, corre, golpe o cae. `expresion` opcional: sorpresa, enfado o tristeza. Para reacciones y emociones cuando no hay personaje generado.
+- `{"tipo":"pelota","senuelos":2}`: juego "sigue la pelota roja" a pantalla completa, con silueta de neón (`silueta`: persona o ninguna) y `rotulo` opcional. Para retos de atención o percepción; dura toda la frase.
 - `{"tipo":"particulas3d","cantidad":45}`. En cualquier gráfico 3D puedes indicar `camara` (orbita, frontal o detalle) y `particulas` (0 a 120).
 
 Ejemplo del objeto visual: `{"estrategia":"procedural_2d","paleta":"tinta","capas":[{"grafico":{"tipo":"contador","valor":7,"etiqueta":"Raciones"},"desde":0.2,"hasta":1}]}`.
