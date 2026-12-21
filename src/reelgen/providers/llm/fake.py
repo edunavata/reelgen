@@ -29,7 +29,7 @@ class FakeLLM:
         if imagen is not None:  # revision de la hoja de imagenes: todo bien
             return Completado(texto=json.dumps({"rehacer": []}), coste=Coste())
         frases = []
-        for texto, imagen_plano, personaje, lugar, animacion in FRASES:
+        for i, (texto, imagen_plano, personaje, lugar, animacion) in enumerate(FRASES):
             frase: dict[str, object] = {
                 "texto": texto,
                 "imagen": imagen_plano,
@@ -38,14 +38,20 @@ class FakeLLM:
                 "animacion": animacion,
             }
             if self.procedural:
+                # Alterna dos técnicas para cumplir la gramática visual (prompts/tecnicas.toml).
+                grafico: dict[str, object] = (
+                    {"tipo": "tipografia", "lineas": [texto.split()[0]]} if i % 2 == 0
+                    else {"tipo": "contador", "valor": i + 1, "etiqueta": texto.split()[0]}
+                )  # fmt: skip
                 frase.update(imagen="", personaje=False, animacion=None, visual={
-                    "estrategia": "procedural_2d",
-                    "capas": [{"grafico": {"tipo": "tipografia", "lineas": [texto.split()[0]]}}],
+                    "estrategia": "procedural_2d", "intencion": "cita" if i % 2 == 0 else "cifra",
+                    "capas": [{"grafico": grafico}],
                 })  # fmt: skip
             frases.append(frase)
         guion = {
             "titulo": usuario.strip()[:60] or "Guion de prueba",
             "titular": "TRES CORAZONES",
+            "concepto": "un corazón que se triplica" if self.procedural else "",
             "personaje": None
             if self.procedural
             else "a common octopus with reddish-brown mottled skin and large golden eyes",

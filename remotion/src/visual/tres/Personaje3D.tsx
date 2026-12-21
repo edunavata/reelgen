@@ -19,38 +19,46 @@ const CLIPS: Record<Accion, string> = {
 };
 const MORFOS: Record<Expresion, string> = { sorpresa: "Surprised", enfado: "Angry", tristeza: "Sad" };
 
-type Modelo = { escena: Group; clips: AnimationClip[] };
-let carga: Promise<Modelo> | null = null;
-const cargar = () => (carga ??= new GLTFLoader().loadAsync(robot).then((g) => ({ escena: g.scene, clips: g.animations })));
-
-// La espera se libera cuando la figura ya está montada en la escena, no al terminar la descarga:
-// si no, el fotograma se captura antes de que React la dibuje.
-const useModelo = () => {
-  const { delayRender, continueRender } = useDelayRender();
-  const [modelo, setModelo] = useState<Modelo | null>(null);
-  const [h] = useState(() => delayRender("modelo 3D"));
-  useLayoutEffect(() => {
-    cargar().then(setModelo).catch((e) => cancelRender(e));
-  }, []);
-  useEffect(() => {
-    if (modelo) continueRender(h);
-  }, [modelo, h, continueRender]);
-  return modelo;
+export type Modelo = { escena: Group; clips: AnimationClip[] };
+const cargas = new Map<string, Promise<Modelo>>();
+const cargar = (url: string) => {
+  let p = cargas.get(url);
+  if (!p) {
+    p = new GLTFLoader().loadAsync(url).then((g) => ({ escena: g.scene, clips: g.animations }));
+    cargas.set(url, p);
+  }
+  return p;
 };
 
-const Figura = ({ modelo, accion, expresion, duracion }: {
-  modelo: Modelo; accion: Accion; expresion?: Expresion | null; duracion: number;
+// Carga varios .glb empaquetados. La espera se libera cuando ya están montados en la escena, no
+// al terminar la descarga: si no, el fotograma se captura antes de que React los dibuje.
+export const useModelos = (urls: string[]) => {
+  const { delayRender, continueRender } = useDelayRender();
+  const [modelos, setModelos] = useState<Modelo[] | null>(null);
+  const [h] = useState(() => delayRender("modelos 3D"));
+  const clave = urls.join("|");
+  useLayoutEffect(() => {
+    Promise.all(clave.split("|").map(cargar)).then(setModelos).catch((e) => cancelRender(e));
+  }, [clave]);
+  useEffect(() => {
+    if (modelos) continueRender(h);
+  }, [modelos, h, continueRender]);
+  return modelos;
+};
+
+export const Figura = ({ modelo, accion, expresion, duracion, alto = 2.9 }: {
+  modelo: Modelo; accion: Accion; expresion?: Expresion | null; duracion: number; alto?: number;
 }) => {
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
   const { escena, mixer, caras } = useMemo(() => {
     const escena = clone(modelo.escena) as Group;
-    // Altura normalizada a 2,9 unidades, pies en el suelo.
+    // Altura normalizada (`alto` unidades), pies en el suelo.
     escena.updateMatrixWorld(true);
     const caja = new Box3().setFromObject(escena, true);
-    const alto = caja.getSize(new Vector3()).y || 1;
-    escena.scale.setScalar(2.9 / alto);
-    escena.position.y = -caja.min.y * (2.9 / alto);
+    const escala = alto / (caja.getSize(new Vector3()).y || 1);
+    escena.scale.setScalar(escala);
+    escena.position.y = -caja.min.y * escala;
     const caras: Mesh[] = [];
     escena.traverse((o) => {
       if (o instanceof Mesh) {
@@ -62,7 +70,7 @@ const Figura = ({ modelo, accion, expresion, duracion }: {
     const clip = modelo.clips.find((c) => c.name === CLIPS[accion]) ?? modelo.clips[0];
     mixer.clipAction(clip).setLoop(LoopRepeat, Infinity).play();
     return { escena, mixer, caras };
-  }, [modelo, accion]);
+  }, [modelo, accion, alto]);
   const gesto = avance(f, duracion * 0.15, duracion * 0.35);
   useLayoutEffect(() => {
     mixer.setTime(f / fps);
@@ -72,17 +80,21 @@ const Figura = ({ modelo, accion, expresion, duracion }: {
       for (const [nombre, i] of Object.entries(dic)) pesos[i] = expresion && nombre === MORFOS[expresion] ? gesto : 0;
     }
   }, [mixer, caras, f, fps, expresion, gesto]);
-  return <primitive object={escena} position={[0, 0.3, 0]} />;
+  return <primitive object={escena} />;
 };
+
+export const ROBOT = robot;
 
 export const Personaje3D = ({ accion, expresion, duracion }: ContextoGrafico & {
   accion: Accion; expresion?: Expresion | null;
 }) => {
-  const modelo = useModelo();
+  const modelos = useModelos([robot]);
   return (
     <group>
       <Base radio={2.0} color="#3b6fb0" />
-      {modelo && <Figura modelo={modelo} accion={accion} expresion={expresion} duracion={duracion} />}
+      <group position={[0, 0.3, 0]}>
+        {modelos && <Figura modelo={modelos[0]} accion={accion} expresion={expresion} duracion={duracion} />}
+      </group>
     </group>
   );
 };

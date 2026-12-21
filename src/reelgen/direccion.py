@@ -8,6 +8,7 @@ from .artefactos import ficheros
 from .config import Config, raiz
 from .errores import ConfigError
 from .modelos import Guion
+from .tecnicas import texto_tecnicas
 from .visual import RecursoVisual
 
 EXTENSIONES = {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".webm"}
@@ -57,7 +58,8 @@ def texto_direccion(cfg: Config, carpeta: Path) -> str:
         if not cfg.animacion.activa:
             presupuesto += " El vídeo generativo está desactivado; reutiliza un vídeo local."
     return (
-        f"{guia}\n{presupuesto}\nInventario: {json.dumps(inventario(carpeta), ensure_ascii=False)}"
+        f"{guia}\n{texto_tecnicas()}\n\n{presupuesto}\n"
+        f"Inventario: {json.dumps(inventario(carpeta), ensure_ascii=False)}"
     )
 
 
