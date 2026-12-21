@@ -184,3 +184,16 @@ def test_torre3d_valida_el_paso_actual_y_ocupa_el_fondo() -> None:
     assert capa.grafico.tipo == "torre3d"
     with pytest.raises(ValidationError, match="actual"):
         torre(9)
+
+
+def test_pelota_y_personaje3d_validan_sus_parametros() -> None:
+    def visual(estrategia: str, grafico: dict[str, object]) -> Visual:
+        return Visual.model_validate({"estrategia": estrategia, "capas": [{"grafico": grafico}]})
+
+    assert visual("procedural_2d", {"tipo": "pelota", "senuelos": 3}).capas[0].posicion == "fondo"
+    robot = visual("procedural_3d", {"tipo": "personaje3d", "accion": "saluda"})
+    assert robot.capas[0].posicion == "fondo"
+    with pytest.raises(ValidationError):
+        visual("procedural_3d", {"tipo": "personaje3d", "accion": "vuela"})
+    with pytest.raises(ValidationError):
+        visual("procedural_2d", {"tipo": "pelota", "senuelos": 9})

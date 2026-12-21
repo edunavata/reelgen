@@ -76,6 +76,15 @@ class Recibo(Declarativo):
     total: Corto
 
 
+class Pelota(Declarativo):
+    """Juego "sigue la pelota": silueta de neón y pelotas que se cruzan. Ocupa toda la pantalla."""
+
+    tipo: Literal["pelota"]
+    senuelos: int = Field(default=2, ge=1, le=5)
+    silueta: Literal["persona", "ninguna"] = "persona"
+    rotulo: Corto = "SIGUE LA PELOTA ROJA"
+
+
 class TresD(Declarativo):
     camara: Literal["orbita", "frontal", "detalle"] = "orbita"
     particulas: int = Field(default=0, ge=0, le=120)
@@ -112,14 +121,24 @@ class Torre3D(TresD):
         return self
 
 
+class Personaje3D(TresD):
+    """Personaje 3D low-poly animado (modelo CC0 empaquetado), con expresión opcional."""
+
+    tipo: Literal["personaje3d"]
+    accion: Literal[
+        "espera", "saluda", "baila", "si", "no", "pulgar", "salta", "anda", "corre", "golpe", "cae"
+    ]
+    expresion: Literal["sorpresa", "enfado", "tristeza"] | None = None
+
+
 class Particulas3D(TresD):
     tipo: Literal["particulas3d"]
     cantidad: int = Field(ge=1, le=120)
 
 
 Grafico = Annotated[
-    Tipografia | Contador | Barras | Progreso | Calendario | Lista | Sello | Recibo
-    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D,
+    Tipografia | Contador | Barras | Progreso | Calendario | Lista | Sello | Recibo | Pelota
+    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D | Personaje3D,
     Field(discriminator="tipo"),
 ]  # fmt: skip
 
@@ -138,8 +157,10 @@ class CapaVisual(Declarativo):
             if self.posicion not in (None, "fondo"):
                 raise ValueError("usa la posición fondo para el escenario 3D")
             self.posicion = "fondo"
+        elif isinstance(self.grafico, Pelota):
+            self.posicion = "fondo"  # el juego ocupa toda la pantalla
         elif self.posicion == "fondo":
-            raise ValueError("la posición fondo está reservada a modelos 3D")
+            raise ValueError("la posición fondo está reservada a modelos 3D y a pelota")
         return self
 
 
@@ -228,4 +249,6 @@ COMPONENTES: dict[str, tuple[int, str]] = {
     "objeto3d": (1, "tres/Modelos.tsx"),
     "particulas3d": (1, "tres/Grafico3D.tsx"),
     "torre3d": (1, "tres/Torre.tsx"),
+    "pelota": (1, "Pelota.tsx"),
+    "personaje3d": (1, "tres/Personaje3D.tsx"),
 }

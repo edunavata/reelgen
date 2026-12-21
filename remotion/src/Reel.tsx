@@ -31,7 +31,7 @@ export type PlanoProps = {
 
 function es3D(grafico: Grafico | Grafico3D): grafico is Grafico3D {
   return grafico.tipo === "calendario3d" || grafico.tipo === "apilado3d"
-    || grafico.tipo === "objeto3d" || grafico.tipo === "particulas3d" || grafico.tipo === "torre3d";
+    || grafico.tipo === "objeto3d" || grafico.tipo === "particulas3d" || grafico.tipo === "torre3d" || grafico.tipo === "personaje3d";
 }
 
 export type ReelProps = {
