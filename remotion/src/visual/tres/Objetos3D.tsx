@@ -113,7 +113,8 @@ const Camara = ({ p, tipo, ancho, alto }: { p: number; tipo: Camara3D; ancho: nu
 };
 
 // Distancia de cámara para que quepa todo el grupo a lo ancho (vertical 9:16, fov 35).
-const distancia = (ancho: number, alto: number) => Math.max(ancho * 2.9, alto * 2.4, 5);
+// En vertical se deja que los secundarios se corten un poco por los lados antes que empequeñecer el foco.
+const distancia = (ancho: number, alto: number) => Math.max(ancho * 2.4, alto * 3.3, 5);
 
 const Fondo = ({ cielo, lejos }: { cielo: string; lejos: number }) => {
   const { scene } = useThree();

@@ -47,7 +47,8 @@
             "posicion": "fondo"
           }
         ],
-        "intencion": "pasos"
+        "intencion": "pasos",
+        "transicion": "barrido"
       }
     },
     {

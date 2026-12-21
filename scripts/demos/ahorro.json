@@ -1,0 +1,212 @@
+{
+  "titulo": "El agujero del sueldo",
+  "titular": "",
+  "musica": "",
+  "concepto": "el sueldo es un cofre con un agujero pequeño por el que se escapa el dinero",
+  "frases": [
+    {
+      "texto": "Cobras el día uno y el día quince el cofre ya está vacío.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "crema",
+        "intencion": "gancho",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "objetos3d",
+              "objetos": [
+                {
+                  "modelo": "cofre_oro"
+                },
+                {
+                  "modelo": "moneda",
+                  "tamano": "pequeno"
+                },
+                {
+                  "modelo": "lingotes",
+                  "tamano": "pequeno"
+                }
+              ],
+              "entrada": "caer",
+              "movimiento": "acercar"
+            },
+            "posicion": "fondo"
+          },
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "DÍA 15",
+              "color": "amarillo",
+              "emoji": "📅",
+              "giro": -5
+            },
+            "posicion": "arriba",
+            "desde": 0.0
+          }
+        ]
+      }
+    },
+    {
+      "texto": "Y no, no es que ganes poco.",
+      "visual": {
+        "estrategia": "procedural_2d",
+        "paleta": "crema",
+        "intencion": "reaccion",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "emoji",
+              "emoji": "💸",
+              "animacion": "lluvia",
+              "cantidad": 14
+            },
+            "posicion": "fondo"
+          },
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "¿DÓNDE ESTÁ?",
+              "color": "rojo",
+              "giro": 4
+            },
+            "posicion": "arriba",
+            "desde": 0.3
+          }
+        ]
+      }
+    },
+    {
+      "texto": "Es un café de dos euros cada mañana, antes de entrar a trabajar.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "crema",
+        "intencion": "escena",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "objetos3d",
+              "objetos": [
+                {
+                  "modelo": "maniqui",
+                  "accion": "Idle_Talking_Loop"
+                },
+                {
+                  "modelo": "mesa"
+                },
+                {
+                  "modelo": "taburete"
+                }
+              ],
+              "escala": "real"
+            },
+            "posicion": "fondo"
+          },
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "2 € AL DÍA",
+              "color": "blanco",
+              "emoji": "☕",
+              "giro": -3
+            },
+            "posicion": "arriba",
+            "desde": 0.35
+          }
+        ]
+      }
+    },
+    {
+      "texto": "Sesenta euros al mes. Setecientos al año.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "crema",
+        "intencion": "cifra",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "apilado3d",
+              "cantidad": 7
+            },
+            "posicion": "fondo"
+          },
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "730 €",
+              "color": "amarillo",
+              "giro": 5
+            },
+            "posicion": "arriba",
+            "desde": 0.5
+          }
+        ]
+      }
+    },
+    {
+      "texto": "Con eso te pagas una semana de playa.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "crema",
+        "intencion": "contraste",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "objetos3d",
+              "objetos": [
+                {
+                  "modelo": "palmera"
+                },
+                {
+                  "modelo": "tienda_campana",
+                  "tamano": "mediano"
+                },
+                {
+                  "modelo": "mochila",
+                  "tamano": "pequeno"
+                }
+              ],
+              "fondo": "exterior",
+              "movimiento": "orbita"
+            },
+            "posicion": "fondo"
+          }
+        ]
+      }
+    },
+    {
+      "texto": "El agujero no está en tu sueldo. Está en tu taza.",
+      "visual": {
+        "estrategia": "procedural_3d",
+        "paleta": "crema",
+        "intencion": "remate",
+        "capas": [
+          {
+            "grafico": {
+              "tipo": "objetos3d",
+              "objetos": [
+                {
+                  "modelo": "cofre_oro"
+                }
+              ],
+              "movimiento": "acercar"
+            },
+            "posicion": "fondo"
+          },
+          {
+            "grafico": {
+              "tipo": "pegatina",
+              "texto": "EL AGUJERO",
+              "color": "rojo",
+              "emoji": "☕",
+              "icono": null,
+              "giro": -4
+            },
+            "posicion": "arriba",
+            "desde": 0.45
+          }
+        ],
+        "transicion": "destello"
+      }
+    }
+  ]
+}

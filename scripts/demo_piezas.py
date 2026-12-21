@@ -1,6 +1,7 @@
-"""Reel de prueba con las piezas torre3d y personaje3d, sin gastar: guion fijado y proveedores falsos.
+"""Reel de prueba de las piezas visuales sin gastar: guion fijado y proveedores falsos.
 
-Uso: uv run python scripts/demo_piezas.py [carpeta]
+Uso: uv run python scripts/demo_piezas.py [carpeta] [demo]
+demo: un guion de scripts/demos/ (negocio por defecto, ahorro).
 """
 
 import sys
@@ -17,15 +18,16 @@ RAIZ = Path(__file__).resolve().parents[1]
 
 
 def main() -> None:
+    demo = sys.argv[2] if len(sys.argv) > 2 else "negocio"
     carpeta = (
-        Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "videos/demos-visuales/negocio"
+        Path(sys.argv[1]) if len(sys.argv) > 1 else RAIZ / "videos/demos-visuales" / demo
     ).resolve()
     carpeta.mkdir(parents=True, exist_ok=True)
-    guion = Guion.model_validate_json((RAIZ / "scripts/demos/negocio.json").read_text())
+    guion = Guion.model_validate_json((RAIZ / f"scripts/demos/{demo}.json").read_text())
     if errores := errores_de_guion(guion):
         raise ValueError(errores)
     escribir_atomico(carpeta / "guion.json", guion.model_dump_json(indent=2))
-    escribir_atomico(carpeta / "idea.txt", "Cómo se monta un negocio en cinco piezas.\n")
+    escribir_atomico(carpeta / "idea.txt", f"{guion.titulo}.\n")
     opciones = {
         "guion": {"proveedor": "fake", "visual": "local"},
         "voz": {"proveedor": "fake"},
