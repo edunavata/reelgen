@@ -217,3 +217,43 @@ def test_pegatina_personaje2d_y_escenario3d() -> None:
     assert barrio.capas[0].posicion == "fondo"
     with pytest.raises(ValidationError):
         visual("procedural_2d", {"tipo": "personaje2d", "ropa": "azul"})
+
+
+def test_emoji_y_objetos3d_de_la_biblioteca() -> None:
+    def visual(estrategia: str, *graficos: dict[str, object]) -> Visual:
+        return Visual.model_validate(
+            {"estrategia": estrategia, "capas": [{"grafico": g} for g in graficos]}
+        )
+
+    lluvia = visual(
+        "procedural_2d",
+        {"tipo": "emoji", "emoji": "💸", "animacion": "lluvia"},
+        {"tipo": "pegatina", "texto": "1 %", "emoji": "🪫"},
+    )
+    assert lluvia.capas[0].posicion == "fondo"
+    with pytest.raises(ValidationError):
+        visual("procedural_2d", {"tipo": "emoji", "emoji": "no es un emoji"})
+    escena = visual(
+        "procedural_3d",
+        {
+            "tipo": "objetos3d",
+            "objetos": [{"modelo": "maniqui", "accion": "Idle_Talking_Loop"}, {"modelo": "sofa"}],
+            "escala": "real",
+        },
+    )
+    assert escena.capas[0].posicion == "fondo"
+    with pytest.raises(ValidationError):
+        visual("procedural_3d", {"tipo": "objetos3d", "objetos": [{"modelo": "dragon"}]})
+    with pytest.raises(ValidationError):
+        visual(
+            "procedural_3d",
+            {"tipo": "objetos3d", "objetos": [{"modelo": "sofa", "accion": "Walk"}]},
+        )
+
+
+def test_codigo_emoji_coincide_con_remotion() -> None:
+    from reelgen.biblioteca import codigo_emoji, url_emoji
+
+    assert codigo_emoji("❤️") == "2764"
+    assert codigo_emoji("🔥") == "1f525"
+    assert url_emoji("❤️").endswith("/assets/Red%20heart/3D/red_heart_3d.png")

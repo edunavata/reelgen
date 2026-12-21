@@ -1,0 +1,172 @@
+# Biblioteca de modelos 3D libres (CC0) que el guion puede pedir por nombre.
+#
+# `scripts/assets/biblioteca.py` lee este manifiesto, copia cada modelo desde su
+# repositorio de origen (commit fijado) a remotion/src/visual/tres/biblioteca/ y
+# genera el catálogo para Remotion (catalogo.ts) y para el prompt (prompts/biblioteca.md).
+#
+# Formato de cada modelo: nombre = ["ruta en el origen", alto real aproximado en metros]
+# (las unidades de los packs no son coherentes entre sí; el alto permite escala real).
+# El nombre es el que ve el LLM: en español, corto y sin espacios.
+
+[fuentes.quaternius]
+repo = "https://github.com/trebeljahr/quaternius-showcase"
+commit = "e47a86cdc6a7c57ea8c8e515602953da2e24c50e"
+base = "public/glb"
+licencia = "CC0-1.0, modelos de Quaternius (https://quaternius.com). LICENSES.md del repo lista cada pack."
+
+[fuentes.ual]
+repo = "https://github.com/J-Ponzo/gltf-universal-animation-library"
+commit = "HEAD"
+base = "glTF"
+licencia = "CC0-1.0, Universal Animation Library de Quaternius."
+
+# --- Casa -------------------------------------------------------------------
+[grupos.casa]
+fuente = "quaternius"
+descripcion = "muebles y objetos de casa: montar una habitación, cocina, baño"
+[grupos.casa.modelos]
+sofa = ["house_interior_pack/Couch_Medium1.glb", 0.85]
+sofa_pequeno = ["house_interior_pack/Couch_Small1.glb", 0.85]
+silla = ["house_interior_pack/Chair_1.glb", 0.95]
+taburete = ["house_interior_pack/Stool.glb", 0.65]
+mesa = ["house_interior_pack/Table_RoundSmall.glb", 0.75]
+mesa_grande = ["house_interior_pack/Table_RoundLarge.glb", 0.75]
+cama = ["house_interior_pack/Bed_Single.glb", 0.6]
+cama_doble = ["house_interior_pack/Bed_King.glb", 0.6]
+mesilla = ["house_interior_pack/NightStand_1.glb", 0.55]
+estanteria = ["house_interior_pack/Bookshelf.glb", 1.9]
+balda = ["house_interior_pack/Shelf_Small1.glb", 0.3]
+comoda = ["house_interior_pack/Drawer_1.glb", 0.9]
+planta = ["house_interior_pack/Houseplant_1.glb", 0.6]
+planta_alta = ["house_interior_pack/Houseplant_3.glb", 1.4]
+nevera = ["house_interior_pack/Kitchen_Fridge.glb", 1.8]
+horno = ["house_interior_pack/Kitchen_Oven.glb", 0.9]
+fregadero = ["house_interior_pack/Kitchen_Sink.glb", 0.9]
+plato = ["house_interior_pack/Plate_1.glb", 0.03]
+lampara_pie = ["house_interior_pack/Light_Floor1.glb", 1.7]
+flexo = ["house_interior_pack/Light_Desk.glb", 0.45]
+lampara_techo = ["house_interior_pack/Light_Ceiling1.glb", 0.5]
+vater = ["house_interior_pack/Bathroom_Toilet.glb", 0.8]
+lavadora = ["house_interior_pack/Bathroom_WashingMachine.glb", 0.85]
+banera = ["house_interior_pack/Bathroom_Bathtub.glb", 0.6]
+papelera = ["house_interior_pack/Trashcan_Green.glb", 0.4]
+puerta = ["house_interior_pack/Door_1.glb", 2.1]
+ventana = ["house_interior_pack/Window_Large1.glb", 1.5]
+alfombra = ["house_interior_pack/Carpet_Round.glb", 0.02]
+cortinas = ["house_interior_pack/Curtains_Double.glb", 2.3]
+
+# --- Ciudad -----------------------------------------------------------------
+[grupos.ciudad]
+fuente = "quaternius"
+descripcion = "edificios y mobiliario urbano"
+[grupos.ciudad.modelos]
+casa_baja = ["buildings_pack_3/1Story_Sign_Mat.glb", 4]
+edificio_2 = ["buildings_pack_3/2Story_Mat.glb", 7]
+edificio_balcon = ["buildings_pack_3/3Story_Balcony_Mat.glb", 10]
+edificio_4 = ["buildings_pack_3/4Story_Mat.glb", 13]
+edificio_alto = ["buildings_pack_3/6Story_Stack_Mat.glb", 20]
+semaforo = ["street_pack/TrafficLight.glb", 3.5]
+farola = ["street_pack/Streetlight_Single.glb", 5]
+senal_stop = ["street_pack/Sign_Stop.glb", 2.5]
+senal_prohibido = ["street_pack/Sign_NoParking.glb", 2.5]
+ordenador = ["cyberpunk_pack/Computer.glb", 0.5]
+pantalla = ["cyberpunk_pack/TV_1.glb", 0.7]
+antena = ["cyberpunk_pack/Antenna_1.glb", 3]
+cartel_neon = ["cyberpunk_pack/Sign_1.glb", 1.5]
+
+# --- Naturaleza ---------------------------------------------------------------
+[grupos.naturaleza]
+fuente = "quaternius"
+descripcion = "árboles, rocas, plantas y fruta"
+[grupos.naturaleza.modelos]
+arbol = ["nature_pack/CommonTree_1.glb", 6]
+arbol_otono = ["nature_pack/CommonTree_Autumn_1.glb", 6]
+arbol_seco = ["nature_pack/CommonTree_Dead_1.glb", 5]
+pino = ["nature_pack/PineTree_1.glb", 8]
+palmera = ["nature_pack/PalmTree_1.glb", 7]
+arbusto = ["nature_pack/Bush_1.glb", 1]
+cactus = ["nature_pack/Cactus_1.glb", 2]
+roca = ["nature_pack/Rock_1.glb", 1]
+tronco = ["nature_pack/WoodLog.glb", 0.4]
+flores = ["nature_pack/Flowers.glb", 0.4]
+manzana = ["crops_pack/Apple_Harvested.glb", 0.08]
+naranja = ["crops_pack/Orange_Harvested.glb", 0.08]
+calabaza = ["crops_pack/Pumpkin_Harvested.glb", 0.35]
+seta = ["crops_pack/Mushroom_Harvested.glb", 0.12]
+maiz = ["crops_pack/Corn_Harvested.glb", 0.25]
+lechuga = ["crops_pack/Lettuce_Harvested.glb", 0.2]
+
+# --- Objetos ------------------------------------------------------------------
+[grupos.objetos]
+fuente = "quaternius"
+descripcion = "objetos sueltos para un plano de objeto protagonista o un bodegón"
+[grupos.objetos.modelos]
+movil = ["survival_pack/Phone.glb", 0.15]
+mochila = ["survival_pack/Backpack.glb", 0.5]
+bateria = ["survival_pack/Battery_Big.glb", 0.06]
+hoguera = ["survival_pack/Bonfire_Fire.glb", 0.8]
+botiquin = ["survival_pack/FirstAidKit.glb", 0.15]
+radio = ["survival_pack/Radio.glb", 0.25]
+tienda_campana = ["survival_pack/Tent.glb", 1.5]
+botella = ["survival_pack/WaterBottle_1.glb", 0.25]
+lata = ["survival_pack/Can_Red.glb", 0.12]
+cerilla = ["survival_pack/Match_Fire.glb", 0.05]
+bidon = ["survival_pack/GasCan.glb", 0.45]
+brujula = ["survival_pack/Compass_Open.glb", 0.05]
+sarten = ["survival_pack/Pan.glb", 0.08]
+cofre_oro = ["rpg_items_pack/Chest_Ingots.glb", 0.6]
+lingotes = ["rpg_items_pack/Gold_Ingots.glb", 0.15]
+corona = ["rpg_items_pack/Crown.glb", 0.2]
+corazon = ["rpg_items_pack/Heart.glb", 0.3]
+corazon_roto = ["rpg_items_pack/Heart_Broken.glb", 0.3]
+llave = ["rpg_items_pack/Key1.glb", 0.08]
+candado = ["rpg_items_pack/Padlock.glb", 0.1]
+libro = ["rpg_items_pack/Book1_Open.glb", 0.05]
+pocion = ["rpg_items_pack/Potion1_Filled.glb", 0.2]
+cristal = ["rpg_items_pack/Crystal1.glb", 0.4]
+pergamino = ["rpg_items_pack/Parchment.glb", 0.3]
+moneda = ["platformer_game_pack/Coin.glb", 0.03]
+estrella = ["platformer_game_pack/Star.glb", 0.4]
+rayo = ["platformer_game_pack/Thunder.glb", 0.5]
+gema = ["platformer_game_pack/Gem_Blue.glb", 0.1]
+bandera_meta = ["platformer_game_pack/Goal_Flag.glb", 2]
+bloque_pregunta = ["platformer_game_pack/Cube_Question.glb", 1]
+bloque_exclamacion = ["platformer_game_pack/Cube_Exclamation.glb", 1]
+bomba = ["platformer_game_pack/Bomb.glb", 0.4]
+calavera = ["platformer_game_pack/Skull.glb", 0.25]
+nube = ["platformer_game_pack/Cloud_1.glb", 1.5]
+cofre = ["platformer_game_pack/Chest.glb", 0.6]
+escaleras = ["platformer_game_pack/Stairs.glb", 1]
+numero_0 = ["platformer_game_pack/Numbers_0.glb", 1]
+numero_1 = ["platformer_game_pack/Numbers_1.glb", 1]
+numero_2 = ["platformer_game_pack/Numbers_2.glb", 1]
+numero_3 = ["platformer_game_pack/Numbers_3.glb", 1]
+numero_4 = ["platformer_game_pack/Numbers_4.glb", 1]
+numero_5 = ["platformer_game_pack/Numbers_5.glb", 1]
+numero_6 = ["platformer_game_pack/Numbers_6.glb", 1]
+numero_7 = ["platformer_game_pack/Numbers_7.glb", 1]
+numero_8 = ["platformer_game_pack/Numbers_8.glb", 1]
+numero_9 = ["platformer_game_pack/Numbers_9.glb", 1]
+
+# --- Animales (animados) ------------------------------------------------------
+[grupos.animales]
+fuente = "quaternius"
+descripcion = "animales animados: espera, anda, galopa, come, salta, ataca, cae"
+[grupos.animales.modelos]
+perro = ["animals_pack/ShibaInu.glb", 0.45]
+husky = ["animals_pack/Husky.glb", 0.6]
+lobo = ["animals_pack/Wolf.glb", 0.8]
+zorro = ["animals_pack/Fox.glb", 0.4]
+vaca = ["animals_pack/Cow.glb", 1.5]
+toro = ["animals_pack/Bull.glb", 1.6]
+caballo = ["animals_pack/Horse.glb", 1.7]
+burro = ["animals_pack/Donkey.glb", 1.3]
+ciervo = ["animals_pack/Deer.glb", 1.4]
+alpaca = ["animals_pack/Alpaca.glb", 1.6]
+
+# --- Personas -----------------------------------------------------------------
+[grupos.personas]
+fuente = "ual"
+descripcion = "maniquí humano sin rasgos con 45 animaciones (sentarse, hablar, andar, empujar...)"
+[grupos.personas.modelos]
+maniqui = ["AnimationLibrary_Godot_Standard.gltf", 1.8]

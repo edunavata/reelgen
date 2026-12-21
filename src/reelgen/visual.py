@@ -5,6 +5,7 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .biblioteca import emoji_valido, modelos_3d
 from .errores import ConfigError
 
 Estrategia = Literal["estatica", "camara", "video", "procedural_2d", "procedural_3d", "hibrida"]
@@ -93,6 +94,28 @@ class Pegatina(Declarativo):
     color: Literal["rojo", "azul", "amarillo", "verde", "blanco"] = "rojo"
     icono: Literal["check", "cruz"] | None = None
     giro: float = Field(default=-4, ge=-12, le=12)
+    emoji: Annotated[str, Field(max_length=12)] | None = None
+
+    @model_validator(mode="after")
+    def comprobar_emoji(self) -> Self:
+        if self.emoji and not emoji_valido(self.emoji):
+            raise ValueError(f"emoji sin versión 3D disponible: {self.emoji}")
+        return self
+
+
+class Emoji(Declarativo):
+    """Emoji 3D (Fluent Emoji) como icono o reacción; `lluvia` lo repite cayendo por toda la pantalla."""
+
+    tipo: Literal["emoji"]
+    emoji: Annotated[str, Field(min_length=1, max_length=12)]
+    animacion: Literal["pop", "flota", "late", "gira", "lluvia"] = "pop"
+    cantidad: int | None = Field(default=None, ge=4, le=30)
+
+    @model_validator(mode="after")
+    def comprobar_emoji(self) -> Self:
+        if not emoji_valido(self.emoji):
+            raise ValueError(f"emoji sin versión 3D disponible: {self.emoji}")
+        return self
 
 
 class Personaje2D(Declarativo):
@@ -175,6 +198,32 @@ class Escenario3D(TresD):
     ) = None
 
 
+class ObjetoEscena(Declarativo):
+    modelo: Annotated[str, Field(min_length=1, max_length=40)]
+    accion: Annotated[str, Field(max_length=40)] | None = None
+    tamano: Literal["grande", "mediano", "pequeno"] | None = None
+
+    @model_validator(mode="after")
+    def comprobar_modelo(self) -> Self:
+        modelos = modelos_3d()
+        if self.modelo not in modelos:
+            raise ValueError(f"modelo no está en la biblioteca: {self.modelo}")
+        if self.accion and self.accion not in modelos[self.modelo]:
+            raise ValueError(f"{self.modelo} no tiene la animación {self.accion}")
+        return self
+
+
+class Objetos3D(TresD):
+    """Composición con modelos de la biblioteca (prompts/biblioteca.md): protagonista y secundarios."""
+
+    tipo: Literal["objetos3d"]
+    objetos: list[ObjetoEscena] = Field(min_length=1, max_length=5)
+    fondo: Literal["estudio", "noche", "exterior", "neon"] = "estudio"
+    movimiento: Literal["orbita", "acercar", "cenital"] = "orbita"
+    entrada: Literal["pop", "caer"] = "pop"
+    escala: Literal["igual", "real"] = "igual"
+
+
 class Particulas3D(TresD):
     tipo: Literal["particulas3d"]
     cantidad: int = Field(ge=1, le=120)
@@ -182,8 +231,9 @@ class Particulas3D(TresD):
 
 Grafico = Annotated[
     Tipografia | Contador | Barras | Progreso | Calendario | Lista | Sello | Recibo | Pelota
-    | Pegatina | Personaje2D
-    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D | Personaje3D | Escenario3D,
+    | Pegatina | Personaje2D | Emoji
+    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D | Personaje3D | Escenario3D
+    | Objetos3D,
     Field(discriminator="tipo"),
 ]  # fmt: skip
 
@@ -202,10 +252,12 @@ class CapaVisual(Declarativo):
             if self.posicion not in (None, "fondo"):
                 raise ValueError("usa la posición fondo para el escenario 3D")
             self.posicion = "fondo"
-        elif isinstance(self.grafico, Pelota):
-            self.posicion = "fondo"  # el juego ocupa toda la pantalla
+        elif isinstance(self.grafico, Pelota) or (
+            isinstance(self.grafico, Emoji) and self.grafico.animacion == "lluvia"
+        ):
+            self.posicion = "fondo"  # ocupan toda la pantalla
         elif self.posicion == "fondo":
-            raise ValueError("la posición fondo está reservada a modelos 3D y a pelota")
+            raise ValueError("la posición fondo está reservada a 3D, pelota y lluvia de emoji")
         return self
 
 
@@ -300,4 +352,6 @@ COMPONENTES: dict[str, tuple[int, str]] = {
     "pegatina": (1, "Pegatina.tsx"),
     "personaje2d": (1, "Personaje2D.tsx"),
     "escenario3d": (1, "tres/Escenario3D.tsx"),
+    "objetos3d": (1, "tres/Objetos3D.tsx"),
+    "emoji": (1, "Emoji.tsx"),
 }

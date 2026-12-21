@@ -46,8 +46,13 @@ export const useModelos = (urls: string[]) => {
   return modelos;
 };
 
+// Busca un clip por nombre exacto o por la última parte ("AnimalArmature|Idle" -> "Idle").
+export const buscarClip = (clips: AnimationClip[], nombre: string) =>
+  clips.find((c) => c.name === nombre) ?? clips.find((c) => c.name.split("|").pop() === nombre);
+
 export const Figura = ({ modelo, accion, expresion, duracion, alto = 2.9 }: {
-  modelo: Modelo; accion: Accion; expresion?: Expresion | null; duracion: number; alto?: number;
+  // Una acción del robot o el nombre de un clip del modelo.
+  modelo: Modelo; accion: Accion | string; expresion?: Expresion | null; duracion: number; alto?: number;
 }) => {
   const f = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -67,8 +72,8 @@ export const Figura = ({ modelo, accion, expresion, duracion, alto = 2.9 }: {
       }
     });
     const mixer = new AnimationMixer(escena);
-    const clip = modelo.clips.find((c) => c.name === CLIPS[accion]) ?? modelo.clips[0];
-    mixer.clipAction(clip).setLoop(LoopRepeat, Infinity).play();
+    const clip = buscarClip(modelo.clips, CLIPS[accion as Accion] ?? accion) ?? modelo.clips[0];
+    if (clip) mixer.clipAction(clip).setLoop(LoopRepeat, Infinity).play();
     return { escena, mixer, caras };
   }, [modelo, accion, alto]);
   const gesto = avance(f, duracion * 0.15, duracion * 0.35);

@@ -15,12 +15,13 @@ import cv2
 import numpy as np
 
 from ..artefactos import escribir_atomico, ficheros, hash_artefacto, sha_archivo, sha_json
+from ..biblioteca import preparar_emoji
 from ..config import raiz
 from ..costes import Coste, Evento
 from ..errores import ConfigError, ProviderError
 from ..ffmpeg import correr, duracion
 from ..modelos import Guion, Palabra, token
-from ..visual import COMPONENTES, RecursoVisual, TresD, Visual
+from ..visual import COMPONENTES, Emoji, Pegatina, RecursoVisual, TresD, Visual
 from .base import Contexto, Paso, semilla_de
 from .imagenes import leer_revision
 from .musica import elegir, listar_audio
@@ -234,11 +235,22 @@ def _firma_visual(visual: Visual) -> dict[str, Any]:
     }
 
 
+def emojis_del_guion(guion: Guion) -> set[str]:
+    return {
+        e
+        for f in guion.frases
+        if f.visual
+        for c in f.visual.capas
+        if isinstance(c.grafico, Emoji | Pegatina) and (e := c.grafico.emoji)
+    }
+
+
 def materializar_planos(ctx: Contexto, props: dict[str, Any]) -> None:
     """Prepara clips sin subtítulos. El montaje final los combina con voz, música y efectos."""
     carpeta = ctx.ruta("escenas")
     fps = ctx.cfg.montaje.fps
     guion = ctx.guion()
+    preparar_emoji(ctx.carpeta, emojis_del_guion(guion))
     for plano in props["planos"]:
         i: int | None = plano.get("escena")
         if i is None or (visual := guion.frases[i - 1].visual) is None:
