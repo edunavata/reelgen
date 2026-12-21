@@ -21,6 +21,7 @@ Capas disponibles. Cada una tiene `grafico`, `posicion` (arriba, centro, abajo o
 - `{"tipo":"calendario3d","dias":["01","08"],"etiqueta":"LUNES"}`
 - `{"tipo":"apilado3d","cantidad":7}` para táperes u objetos de forma similar.
 - `{"tipo":"objeto3d","objeto":"pizza"}` también admite `mancuerna` o `croqueta`.
+- `{"tipo":"torre3d","pisos":8,"actual":3}` para listas de pasos o piezas ("con ocho piezas…"): torre de neón sobre una ciudad nocturna, a pantalla completa. Úsala en frases seguidas, una por paso, subiendo `actual` de 1 en 1 con el mismo `pisos`: cada frase añade una planta y la cámara sube sin saltos. `llegada` (0 a 1, por defecto 0,12) marca cuándo encaja la planta nueva; ajústala a la palabra del número.
 - `{"tipo":"particulas3d","cantidad":45}`. En cualquier gráfico 3D puedes indicar `camara` (orbita, frontal o detalle) y `particulas` (0 a 120).
 
 Ejemplo del objeto visual: `{"estrategia":"procedural_2d","paleta":"tinta","capas":[{"grafico":{"tipo":"contador","valor":7,"etiqueta":"Raciones"},"desde":0.2,"hasta":1}]}`.

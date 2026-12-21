@@ -97,6 +97,21 @@ class Objeto3D(TresD):
     objeto: Literal["pizza", "mancuerna", "croqueta"]
 
 
+class Torre3D(TresD):
+    """Torre por pasos sobre una ciudad de neón. Una frase por paso: `actual` sube de 1 en 1."""
+
+    tipo: Literal["torre3d"]
+    pisos: int = Field(ge=2, le=10)
+    actual: int = Field(ge=1, le=10)
+    llegada: Fraccion = 0.12
+
+    @model_validator(mode="after")
+    def comprobar_actual(self) -> Self:
+        if self.actual > self.pisos:
+            raise ValueError("actual no puede superar pisos")
+        return self
+
+
 class Particulas3D(TresD):
     tipo: Literal["particulas3d"]
     cantidad: int = Field(ge=1, le=120)
@@ -104,7 +119,7 @@ class Particulas3D(TresD):
 
 Grafico = Annotated[
     Tipografia | Contador | Barras | Progreso | Calendario | Lista | Sello | Recibo
-    | Calendario3D | Apilado3D | Objeto3D | Particulas3D,
+    | Calendario3D | Apilado3D | Objeto3D | Particulas3D | Torre3D,
     Field(discriminator="tipo"),
 ]  # fmt: skip
 
@@ -212,4 +227,5 @@ COMPONENTES: dict[str, tuple[int, str]] = {
     "apilado3d": (2, "tres/Modelos.tsx"),
     "objeto3d": (1, "tres/Modelos.tsx"),
     "particulas3d": (1, "tres/Grafico3D.tsx"),
+    "torre3d": (1, "tres/Torre.tsx"),
 }
